@@ -21,6 +21,13 @@ const attackLog = new Map();
 let globalBytes = 0, globalWindow = Date.now();
 const HOST_HELLO = Buffer.from('BRLY_HOST');
 const HOST_OK = Buffer.from('BRLY_OK');
+const TCP_HELLO_PREFIX = 'BRLY_TCP1 ';
+const TCP_OK = Buffer.from('BRLY_TCP_OK\n');
+const [TCP_OPEN, TCP_DATA, TCP_CLOSE, TCP_PING, TCP_PONG] = [1, 2, 3, 4, 5];
+const MAX_TCP_CONNS = config.maxTcpConnectionsPerSession || 32;
+const TCP_IDLE_MS = (config.tcpIdleTimeoutSeconds || 30) * 1000;
+const MAX_TCP_CONN_BYTES = config.maxTcpBytesPerConnection || 262144;
+const MAX_TCP_FRAME = 65536;
 const cleanIp = ip => ip?.replace(/^::ffff:/, '');
 const key = rinfo => `${cleanIp(rinfo.address)}:${rinfo.port}`;
 const createUdpSocket = () => dgram.createSocket({ type: config.udpType || 'udp4', ipv6Only: false });
@@ -64,6 +71,138 @@ function allowTraffic(session, bytes) {
   return true;
 }
 
+function sendTcpFrame(socket, type, connId, payload = Buffer.alloc(0)) {
+  if (!socket || socket.destroyed) return;
+  const frame = Buffer.allocUnsafe(7 + payload.length);
+  frame[0] = type;
+  frame.writeUInt16BE(connId, 1);
+  frame.writeUInt32BE(payload.length, 3);
+  if (payload.length) payload.copy(frame, 7);
+  socket.write(frame);
+}
+
+function closePlayerTcp(session, connId, force, notifyHost = false) {
+  const conn = session.tcpConns.get(connId);
+  if (!conn) return;
+  session.tcpConns.delete(connId);
+  if (force) conn.socket.destroy();
+  else conn.socket.end();
+  if (notifyHost && session.hostTcp) sendTcpFrame(session.hostTcp, TCP_CLOSE, connId);
+}
+
+function sendPlayerTcpData(session, connId, conn, data) {
+  if (!session.hostTcp || session.hostTcp.destroyed) { closePlayerTcp(session, connId, true); return false; }
+  conn.bytes += data.length;
+  if (conn.bytes > MAX_TCP_CONN_BYTES || !allowTraffic(session, data.length * 2)) {
+    closePlayerTcp(session, connId, true, true);
+    return false;
+  }
+  session.expiresAt = Date.now() + config.sessionTimeoutSeconds * 1000;
+  for (let i = 0; i < data.length; i += MAX_TCP_FRAME) {
+    sendTcpFrame(session.hostTcp, TCP_DATA, connId, data.subarray(i, i + MAX_TCP_FRAME));
+  }
+  return true;
+}
+
+function tokensEqual(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+}
+
+function attachHostTcp(session, socket, leftover) {
+  if (session.hostTcp && session.hostTcp !== socket) session.hostTcp.destroy();
+  session.hostTcp = socket;
+  session.hostExpiresAt = Date.now() + config.hostTimeoutSeconds * 1000;
+  session.expiresAt = Date.now() + config.sessionTimeoutSeconds * 1000;
+  socket.removeAllListeners('timeout');
+  socket.setTimeout(0);
+  socket.setNoDelay(true);
+  socket.setKeepAlive(true, 15000);
+  socket.write(TCP_OK);
+  log(`HOST:${session.port}`, `tcp tunnel connected endpoint=${cleanIp(socket.remoteAddress)} token=${session.token}`);
+
+  let buf = leftover;
+  const processBuffer = () => {
+    while (buf.length >= 7) {
+      const type = buf[0], connId = buf.readUInt16BE(1), len = buf.readUInt32BE(3);
+      if (len > MAX_TCP_FRAME) { socket.destroy(); return; }
+      if (buf.length < 7 + len) break;
+      const payload = buf.subarray(7, 7 + len);
+      buf = buf.subarray(7 + len);
+      if (type === TCP_PING) {
+        session.hostExpiresAt = Date.now() + config.hostTimeoutSeconds * 1000;
+        session.expiresAt = Date.now() + config.sessionTimeoutSeconds * 1000;
+        sendTcpFrame(socket, TCP_PONG, 0);
+      } else if (type === TCP_CLOSE) {
+        closePlayerTcp(session, connId, false, false);
+      } else if (type === TCP_DATA) {
+        const conn = session.tcpConns.get(connId);
+        if (!conn || conn.socket.destroyed) continue;
+        conn.bytes += len;
+        if (conn.bytes > MAX_TCP_CONN_BYTES || !allowTraffic(session, len * 2)) {
+          closePlayerTcp(session, connId, true, true);
+          continue;
+        }
+        session.hostExpiresAt = Date.now() + config.hostTimeoutSeconds * 1000;
+        session.expiresAt = Date.now() + config.sessionTimeoutSeconds * 1000;
+        conn.socket.write(payload);
+      }
+    }
+  };
+  socket.on('data', chunk => { buf = buf.length ? Buffer.concat([buf, chunk]) : chunk; processBuffer(); });
+  const teardown = () => {
+    if (session.hostTcp === socket) {
+      session.hostTcp = null;
+      for (const connId of [...session.tcpConns.keys()]) closePlayerTcp(session, connId, true, false);
+    }
+  };
+  socket.on('close', teardown);
+  socket.on('error', teardown);
+  if (buf.length) processBuffer();
+}
+
+function attachPlayerTcp(session, socket, firstData) {
+  if (!session.hostTcp || session.hostTcp.destroyed || session.tcpConns.size >= MAX_TCP_CONNS) return socket.destroy();
+  let connId = session.nextTcpId;
+  while (session.tcpConns.has(connId)) connId = connId === 65535 ? 1 : connId + 1;
+  session.nextTcpId = connId === 65535 ? 1 : connId + 1;
+
+  const conn = { socket, bytes: 0 };
+  session.tcpConns.set(connId, conn);
+  socket.removeAllListeners('timeout');
+  socket.setNoDelay(true);
+  socket.setTimeout(TCP_IDLE_MS, () => closePlayerTcp(session, connId, true, true));
+  sendTcpFrame(session.hostTcp, TCP_OPEN, connId, Buffer.from(cleanIp(socket.remoteAddress) || '', 'utf8'));
+  if (firstData.length && !sendPlayerTcpData(session, connId, conn, firstData)) return;
+  socket.on('data', chunk => sendPlayerTcpData(session, connId, conn, chunk));
+  socket.on('end', () => closePlayerTcp(session, connId, false, true));
+  socket.on('close', () => closePlayerTcp(session, connId, false, true));
+  socket.on('error', () => closePlayerTcp(session, connId, true, true));
+}
+
+function handleTcpConnection(session, socket) {
+  let head = Buffer.alloc(0);
+  const onFirstData = chunk => {
+    head = head.length ? Buffer.concat([head, chunk]) : chunk;
+    const prefixText = head.subarray(0, TCP_HELLO_PREFIX.length).toString('latin1');
+    if (head.length < TCP_HELLO_PREFIX.length && TCP_HELLO_PREFIX.startsWith(prefixText)) return;
+    if (prefixText === TCP_HELLO_PREFIX) {
+      const nl = head.indexOf(10);
+      if (nl === -1) { if (head.length > 96) socket.destroy(); return; }
+      socket.off('data', onFirstData);
+      const token = head.subarray(TCP_HELLO_PREFIX.length, nl).toString('utf8').trim();
+      if (!tokensEqual(token, session.token)) return socket.destroy();
+      return attachHostTcp(session, socket, head.subarray(nl + 1));
+    }
+    socket.off('data', onFirstData);
+    attachPlayerTcp(session, socket, head);
+  };
+  socket.on('data', onFirstData);
+  socket.on('error', () => {});
+  socket.setTimeout(10000, () => { if (head.length === 0) socket.destroy(); });
+}
+
 function closeSession(token, reason = 'requested') {
   const session = sessions.get(token);
   if (!session) return false;
@@ -73,6 +212,10 @@ function closeSession(token, reason = 'requested') {
   if (ipSessionCount === 0) ipSessions.delete(session.hostip);
   else ipSessions.set(session.hostip, ipSessionCount);
   session.socket.close();
+  if (session.tcpServer) session.tcpServer.close();
+  if (session.hostTcp) session.hostTcp.destroy();
+  for (const conn of session.tcpConns.values()) conn.socket.destroy();
+  session.tcpConns.clear();
   const uptime = Math.round((Date.now() - session.createdAt) / 1000);
   log(`SESSION:${session.port}`, `closed reason=${reason} token=${token} uptime=${uptime}s peakPlayers=${session.peakPlayers} traffic=${formatBytes(session.totalBytes)} active=${sessions.size}`);
   return true;
@@ -86,7 +229,7 @@ function removePlayer(session, playerKey, reason = 'idle-timeout') {
   log(`PLAYER:${session.port}#${player.id}`, `left reason=${reason} players=${session.players.size}/${config.maxPlayersPerSession}`);
 }
 
-function createSession(res, hostip) {
+function createSession(res, hostip, nethernet = false) {
   hostip = cleanIp(hostip);
   if (net.isIP(hostip) === 0) return sendJson(res, 400, { error: 'Gecerli hostip gerekli.' });
   if ((ipSessions.get(hostip) || 0) >= config.maxSessionsPerIp) {
@@ -94,17 +237,19 @@ function createSession(res, hostip) {
     return sendJson(res, 429, { error: 'Bu IP session limitine ulasti.' });
   }
 
-  let port;
+  const freePorts = [];
   for (let i = config.udpPortStart; i <= config.udpPortEnd; i++) {
-    if (!usedPorts.has(i)) { port = i; break; }
+    if (!usedPorts.has(i)) freePorts.push(i);
   }
-  if (!port) return sendJson(res, 503, { error: 'Bos relay portu yok.' });
+  if (!freePorts.length) return sendJson(res, 503, { error: 'Bos relay portu yok.' });
+  const port = freePorts[crypto.randomInt(freePorts.length)];
 
   const token = crypto.randomBytes(24).toString('hex');
   const socket = createUdpSocket();
   const now = Date.now();
   const session = {
-    token, socket, port, hostip, host: null, players: new Map(), playersById: new Map(), nextPlayerId: 1,
+    token, socket, port, hostip, nethernet, tcpServer: null, hostTcp: null, tcpConns: new Map(), nextTcpId: 1,
+    host: null, players: new Map(), playersById: new Map(), nextPlayerId: 1,
     createdAt: now, window: now, windowBytes: 0, totalBytes: 0, peakPlayers: 0,
     hostExpiresAt: now + config.hostTimeoutSeconds * 1000,
     expiresAt: now + config.sessionTimeoutSeconds * 1000,
@@ -175,9 +320,25 @@ function createSession(res, hostip) {
     if (!res.headersSent) sendJson(res, 503, { error: 'UDP portu acilamadi.' });
   });
   socket.bind(port, config.udpHost, () => {
-    sessions.set(token, session);
-    log(`SESSION:${port}`, `created host=${hostip} token=${token} active=${sessions.size}`);
-    sendJson(res, 201, { token, ip: config.publicHost, port });
+    const finalize = () => {
+      sessions.set(token, session);
+      log(`SESSION:${port}`, `created host=${hostip} mode=${nethernet ? 'nethernet' : 'raknet'} token=${token} active=${sessions.size}`);
+      sendJson(res, 201, { token, ip: config.publicHost, port });
+    };
+    if (!nethernet) return finalize();
+    const tcpServer = net.createServer(tcpSocket => handleTcpConnection(session, tcpSocket));
+    session.tcpServer = tcpServer;
+    tcpServer.once('error', error => {
+      log(`ERROR:${port}`, `TCP ${error.code || 'error'}: ${error.message}`);
+      if (!closeSession(token, 'tcp-error')) {
+        socket.close();
+        usedPorts.delete(port);
+        ipSessions.set(hostip, Math.max(0, (ipSessions.get(hostip) || 1) - 1));
+      }
+      if (!res.headersSent) sendJson(res, 503, { error: 'TCP portu acilamadi.' });
+    });
+    const tcpHost = config.tcpHost || config.udpHost;
+    tcpServer.listen({ port, host: tcpHost, ipv6Only: false }, finalize);
   });
 }
 
@@ -191,7 +352,10 @@ const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', chunk => { if ((body += chunk).length > 1000) req.destroy(); });
     req.on('end', () => {
-      try { createSession(res, JSON.parse(body).hostip); }
+      try {
+        const parsed = JSON.parse(body);
+        createSession(res, parsed.hostip, Boolean(parsed.nethernet));
+      }
       catch { sendJson(res, 400, { error: 'Gecersiz JSON.' }); }
     });
     return;

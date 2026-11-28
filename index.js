@@ -199,23 +199,24 @@ if (config.BEDROCK_SERVERS && config.BEDROCK_SERVERS.length > 0) {
 
         try {
             const hostip = session.host?.[0] === 'ipv4' ? session.host[1] : req.ip;
+            const nethernet = Boolean(req.body.nethernet);
             const response = await fetch(`${server}/create-session`, {
                 method: 'POST',
                 headers: {
                     authorization: `Bearer ${process.env.BEDROCK_PASSWORD}`,
                     'content-type': 'application/json'
                 },
-                body: JSON.stringify({ hostip })
+                body: JSON.stringify({ hostip, nethernet })
             });
             const data = await response.json();
             if (!response.ok) {
                 console.slientlog(`[${new Date().toISOString()}] bedrock-request failed for session code: ${data.error}`);
                 return res.send({ ok: false });
             }
-            console.slientlog(`[${new Date().toISOString()}] bedrock-request successful for session code: ${req.body.code} | Bedrock server: ${data.ip}:${data.port} | Bedrock token: ${data.token}`);
+            console.slientlog(`[${new Date().toISOString()}] bedrock-request successful for session code: ${req.body.code} | Bedrock server: ${data.ip}:${data.port} | Mode: ${nethernet ? 'nethernet' : 'raknet'} | Bedrock token: ${data.token}`);
 
             session.bedrockServer = server;
-            return res.send({ ok: true, bedrockServer: data.ip, bedrockPort: data.port });
+            return res.send({ ok: true, bedrockServer: data.ip, bedrockPort: data.port, bedrockToken: data.token });
         } catch (error) {
             console.slientlog(`[${new Date().toISOString()}] bedrock connection failed ${error.message}`);
             return res.send({ ok: false });
@@ -252,10 +253,15 @@ app.post("/session-join", async (req, res) => {
 
 app.post("/relay-request", async (req, res) => {
     req.ip = req.headers["cf-connecting-ip"] || req.ip;
-    if (activeSessionsByIp.get(req.ip) >= config.MAX_ACTIVE_SESSIONS_PER_IP) return res.code(429).send("Too many active sessions from your IP");
     if (codeCheck(req.body.code)) return res.code(400).send("Invalid session code");
     const session = sessions.get(req.body.code);
     if (!session) return res.code(404).send("Session not found");
+    if (req.body.bedrock) {
+        if (req.ip !== session.ip || !session.bedrockServer) return res.code(403).send("Only host with Bedrock can request TURN");
+        session.bedrockTurn ??= await getTurnCredentials(`bedrock-${randomBytes(8).toString("hex")}`);
+        return session.bedrockTurn ? res.send({ ok: true, relay: session.bedrockTurn }) : res.code(502).send("TURN credentials unavailable");
+    }
+    if (activeSessionsByIp.get(req.ip) >= config.MAX_ACTIVE_SESSIONS_PER_IP) return res.code(429).send("Too many active sessions from your IP");
     if (session.relay?.network) {
         eventStream(res);
         return res.raw.end(eventMessage("relay-accepted", session));
