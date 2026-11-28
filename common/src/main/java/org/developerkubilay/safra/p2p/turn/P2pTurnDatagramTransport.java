@@ -15,6 +15,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketAddress;
@@ -360,6 +361,15 @@ public final class P2pTurnDatagramTransport implements P2pDatagramTransport {
 
     public InetSocketAddress relayAddress() {
         return relayAddress;
+    }
+
+    public void createPermission(InetAddress peerAddress) throws IOException {
+        if (closed || peerAddress == null) {
+            return;
+        }
+        InetSocketAddress target = new InetSocketAddress(peerAddress, 0);
+        sendTurnRequest(P2pTurnProtocol.TURN_CREATE_PERMISSION_REQUEST, (out, transactionId) ->
+            P2pTurnProtocol.putXorPeerAddress(out, target, transactionId), false);
     }
 
     @Override

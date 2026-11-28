@@ -62,14 +62,29 @@ public final class P2pOptionalIntegrations {
                 return null;
             }
             int portNumber = port.intValue();
-            return address.isBlank() || portNumber < 1 || portNumber > 65535
-                ? null
-                : new GeyserListener(address, portNumber);
+            if (address.isBlank() || portNumber < 1 || portNumber > 65535) {
+                return null;
+            }
+            return new GeyserListener(address, portNumber, resolveWebrtcPort(listener, portNumber));
         } catch (ReflectiveOperationException | RuntimeException exception) {
             return null;
         }
     }
 
-    public record GeyserListener(String address, int port) {
+    private static int resolveWebrtcPort(Object listener, int fallbackPort) {
+        for (Class<?> iface : listener.getClass().getInterfaces()) {
+            try {
+                Object value = iface.getMethod("webrtcPort").invoke(listener);
+                if (value instanceof Number port) {
+                    int number = port.intValue();
+                    return number >= 1 && number <= 65535 ? number : fallbackPort;
+                }
+            } catch (ReflectiveOperationException ignored) {
+            }
+        }
+        return fallbackPort;
+    }
+
+    public record GeyserListener(String address, int port, int webrtcPort) {
     }
 }
