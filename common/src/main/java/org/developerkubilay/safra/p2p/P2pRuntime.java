@@ -1,7 +1,7 @@
 package org.developerkubilay.safra.p2p;
 
-import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -13,11 +13,15 @@ public final class P2pRuntime {
     }
 
     public static ScheduledExecutorService singleScheduler() {
-        return Executors.newSingleThreadScheduledExecutor(SCHEDULER_THREAD_FACTORY);
+        return schedulerPool(1);
     }
 
     public static ScheduledExecutorService schedulerPool(int size) {
-        return Executors.newScheduledThreadPool(size, SCHEDULER_THREAD_FACTORY);
+        ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(size, SCHEDULER_THREAD_FACTORY);
+        executor.setContinueExistingPeriodicTasksAfterShutdownPolicy(false);
+        executor.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
+        executor.setRemoveOnCancelPolicy(true);
+        return executor;
     }
 
     public static Thread start(String name, Runnable runnable) {

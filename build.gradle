@@ -115,8 +115,8 @@ def versionConfig = [
     '1.21.8' : [
         loaderVersion             : '0.19.2',
         fabricVersion             : '0.132.0+1.21.8',
-        packFormat                : 69,
-        supportedFormats          : [69, 81],
+        packFormat                : 64,
+        supportedFormats          : [64, 64],
         minecraftVersionRange     : '[1.21.8,1.21.9)',
         neoVersion                : '21.8.53',
         neoVersionRange           : '[21.8.53,)',

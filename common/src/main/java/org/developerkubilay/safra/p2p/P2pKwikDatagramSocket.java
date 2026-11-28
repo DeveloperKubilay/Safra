@@ -60,7 +60,6 @@ final class P2pKwikDatagramSocket extends DatagramSocket {
         try {
             datagram = inbound.take();
         } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
             throw new SocketException("Safra Kwik socket receive was interrupted");
         }
 

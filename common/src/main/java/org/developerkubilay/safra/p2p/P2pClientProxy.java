@@ -155,7 +155,7 @@ public final class P2pClientProxy implements AutoCloseable {
         connections.clear();
         pendingRetrySockets.forEach(this::closeQuietly);
         pendingRetrySockets.clear();
-        scheduler.shutdownNow();
+        scheduler.shutdown();
         if (proxyServer != null && !proxyServer.isClosed()) {
             try {
                 proxyServer.close();

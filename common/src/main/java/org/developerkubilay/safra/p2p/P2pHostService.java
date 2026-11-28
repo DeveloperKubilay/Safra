@@ -183,7 +183,7 @@ public final class P2pHostService implements AutoCloseable {
             kwikServer.close();
             kwikServer = null;
         }
-        scheduler.shutdownNow();
+        scheduler.shutdown();
         if (bedrockRelayHost != null) {
             bedrockRelayHost.close();
             bedrockRelayHost = null;

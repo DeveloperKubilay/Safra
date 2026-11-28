@@ -141,7 +141,7 @@ public final class SafraVoiceClientSocket implements ClientVoicechatSocket {
         safraRemoteAddress = null;
         logicalRemoteAddress = null;
         stunMappings.clear();
-        scheduler.shutdownNow();
+        scheduler.shutdown();
         if (socket != null) {
             socket.close();
         }

@@ -18,6 +18,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 final class P2pKwikClientTunnel implements AutoCloseable {
+    private static final byte[] CLOSE_CERTIFICATE = new byte[0];
+
     private final Logger logger;
     private final int token;
     private final int connectionId;
@@ -31,7 +33,6 @@ final class P2pKwikClientTunnel implements AutoCloseable {
     private final AtomicBoolean closed = new AtomicBoolean();
 
     private volatile byte[] certificate;
-    private volatile Thread connectThread;
     private volatile QuicClientConnection connection;
     private volatile QuicStream stream;
     private volatile P2pKwikDatagramSocket quicSocket;
@@ -70,7 +71,6 @@ final class P2pKwikClientTunnel implements AutoCloseable {
     }
 
     private void connect() {
-        connectThread = Thread.currentThread();
         try {
             P2pSockets.tuneClient(minecraftSocket);
             long certificateDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(attemptTimeoutMs);
@@ -136,8 +136,6 @@ final class P2pKwikClientTunnel implements AutoCloseable {
             } else {
                 close();
             }
-        } finally {
-            connectThread = null;
         }
     }
 
@@ -167,7 +165,7 @@ final class P2pKwikClientTunnel implements AutoCloseable {
     private void requestCertificate(long waitMs) throws InterruptedException {
         sender.accept(P2pPacket.quicOpen(token, connectionId));
         byte[] answer = certificates.poll(waitMs, TimeUnit.MILLISECONDS);
-        if (answer == null) {
+        if (answer == null || answer == CLOSE_CERTIFICATE) {
             return;
         }
         certificate = answer;
@@ -188,7 +186,7 @@ final class P2pKwikClientTunnel implements AutoCloseable {
         if (!closed.compareAndSet(false, true)) {
             return;
         }
-        interruptConnectThread();
+        wakeCertificateWaiter();
         sender.accept(P2pPacket.close(token, connectionId));
         closeQuic();
         removal.run();
@@ -198,7 +196,7 @@ final class P2pKwikClientTunnel implements AutoCloseable {
         if (!closed.compareAndSet(false, true)) {
             return;
         }
-        interruptConnectThread();
+        wakeCertificateWaiter();
         if (notifyRemote) {
             sender.accept(P2pPacket.close(token, connectionId));
         }
@@ -210,19 +208,26 @@ final class P2pKwikClientTunnel implements AutoCloseable {
         removal.run();
     }
 
-    private void interruptConnectThread() {
-        Thread thread = connectThread;
-        if (thread != null && thread != Thread.currentThread()) {
-            thread.interrupt();
-        }
+    private void wakeCertificateWaiter() {
+        certificates.clear();
+        certificates.offer(CLOSE_CERTIFICATE);
     }
 
     private void closeQuic() {
-        if (connection != null) {
-            connection.close();
-        }
-        if (quicSocket != null) {
-            quicSocket.close();
+        QuicClientConnection active = connection;
+        P2pKwikDatagramSocket socket = quicSocket;
+        if (active != null && active.isConnected()) {
+            // Let Kwik send CONNECTION_CLOSE and finish terminate() -> postTerminateHook() ->
+            // socketManager.close() instead of closing the datagram socket while receiver.isClosing
+            // is still false (which triggers abortConnection() and self-interrupts the receiver thread).
+            active.close();
+        } else {
+            if (active != null) {
+                active.close();
+            }
+            if (socket != null) {
+                socket.close();
+            }
         }
     }
 }
