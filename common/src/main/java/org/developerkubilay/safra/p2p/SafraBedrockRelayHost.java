@@ -203,7 +203,7 @@ final class SafraBedrockRelayHost implements AutoCloseable {
             return;
         }
         closed = true;
-        scheduler.shutdownNow();
+        scheduler.shutdown();
         DatagramSocket socket = relaySocket;
         if (socket != null) {
             socket.close();

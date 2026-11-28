@@ -430,7 +430,7 @@ public final class P2pTurnDatagramTransport implements P2pDatagramTransport {
             if (task != null) {
                 task.cancel(false);
             }
-            scheduler.shutdownNow();
+            scheduler.shutdown();
         }
         sendDeallocateBestEffort();
         if (datagramSocket != null) {

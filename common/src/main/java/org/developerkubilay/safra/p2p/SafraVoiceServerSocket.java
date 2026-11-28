@@ -213,7 +213,7 @@ public final class SafraVoiceServerSocket implements VoicechatSocket, SafraVoice
         if (unregister) {
             SafraVoiceTransportManager.getInstance().unregisterServerSocket(this);
         }
-        scheduler.shutdownNow();
+        scheduler.shutdown();
         if (socket != null) {
             socket.close();
             socket = null;

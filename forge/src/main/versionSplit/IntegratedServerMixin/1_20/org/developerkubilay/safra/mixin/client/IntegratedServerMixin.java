@@ -38,7 +38,7 @@ abstract class IntegratedServerMixin {
         IntegratedServer server = (IntegratedServer) (Object) this;
         safra$callBooleanSetter(server, ForgeLanSessionState.isOnlineModeEnabled(), "setUsesAuthentication", "m_129985_", "m_11004_");
         if (ForgeLanSessionState.isP2pEnabled()) {
-            safra$callBooleanSetter(server, false, "setPreventProxyConnections", "m_295794_");
+            safra$callBooleanSetter(server, false, "setPreventProxyConnections", "m_129993_");
         }
     }
 
@@ -137,7 +137,7 @@ abstract class IntegratedServerMixin {
                 Object server = safra$call(client, new Class<?>[0], new Object[0], "getSingleplayerServer", "m_91092_");
                 Object playerList = server == null ? null
                     : safra$call(server, new Class<?>[0], new Object[0], "getPlayerList", "m_6846_");
-                if (playerList != null && !safra$callBooleanGetter(playerList, "isUsingWhitelist", "m_11315_")) {
+                if (playerList != null && !safra$callBooleanGetter(playerList, "isUsingWhitelist", "m_11316_")) {
                     safra$pushClientMessage(client, ForgeComponentCompat.style(
                         ForgeComponentCompat.translatable("safra.bedrock.whitelist_warning"), ChatFormatting.RED));
                 }
