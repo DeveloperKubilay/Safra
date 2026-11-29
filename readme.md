@@ -132,7 +132,7 @@ It was tested with over 180 mods and worked without any issues.
       🎨 Artist
     </td>
     <td align="center" width="220">
-      <a href="https://github.com/DeveloperKubilay">
+      <a href="https://www.instagram.com/kubi5252/">
         <img src="https://avatars.githubusercontent.com/u/107062509?v=4" width="80px" style="border-radius: 50%;" alt="Kubilay" />
       </a><br />
       <strong>Kubi</strong><br />
