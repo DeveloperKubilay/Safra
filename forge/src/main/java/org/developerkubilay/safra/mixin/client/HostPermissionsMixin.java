@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(value = MinecraftServer.class, remap = false)
 abstract class HostPermissionsMixin {
-    @Inject(method = {"getProfilePermissions", "func_110455_j", "getPermissionLevel"}, at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = {"getProfilePermissions(Lcom/mojang/authlib/GameProfile;)I", "getPermissionLevel(Lcom/mojang/authlib/GameProfile;)I", "func_211833_a(Lcom/mojang/authlib/GameProfile;)I"}, at = @At("HEAD"), cancellable = true, remap = false)
     private void safra$grantHostPermissions(GameProfile profile, CallbackInfoReturnable<Integer> cir) {
         if (SafraHostPermissions.isGranted((MinecraftServer) (Object) this, profile)) {
             cir.setReturnValue(4);

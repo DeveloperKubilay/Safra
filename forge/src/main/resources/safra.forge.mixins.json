@@ -12,7 +12,6 @@
     "HostPermissionsMixin",
     "IntegratedServerMixin",
     "JoinMultiplayerScreenMixin",
-    "NetworkManagerMixin",
     "ServerStatusPingerMixin",
     "ShareToLanScreenMixin"
   ],
