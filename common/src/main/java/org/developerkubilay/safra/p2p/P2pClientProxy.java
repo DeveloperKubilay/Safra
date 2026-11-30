@@ -5,12 +5,10 @@ import org.developerkubilay.safra.p2p.transport.P2pDirectDatagramTransport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.SequenceInputStream;
 import java.net.DatagramPacket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -714,6 +712,8 @@ public final class P2pClientProxy implements AutoCloseable {
                     return;
                 }
                 activeTransport.receive(packet);
+            } catch (SocketTimeoutException ignored) {
+                continue;
             } catch (IOException exception) {
                 if (!closed) {
                     LOGGER.debug("Client UDP receive failed: {}", exception.toString());
@@ -957,7 +957,7 @@ public final class P2pClientProxy implements AutoCloseable {
                     InputStream base = delegate.getInputStream();
                     exposedInputStream = initial.length == 0
                         ? base
-                        : new SequenceInputStream(new ByteArrayInputStream(initial), base);
+                        : new PrefetchedInputStream(initial, base);
                 }
                 return exposedInputStream;
             }
@@ -1032,6 +1032,73 @@ public final class P2pClientProxy implements AutoCloseable {
         @Override
         public void setSendBufferSize(int size) throws SocketException {
             delegate.setSendBufferSize(size);
+        }
+    }
+
+    private static final class PrefetchedInputStream extends InputStream {
+        private final byte[] initial;
+        private final InputStream base;
+        private int offset;
+
+        private PrefetchedInputStream(byte[] initial, InputStream base) {
+            this.initial = initial;
+            this.base = base;
+        }
+
+        @Override
+        public int read() throws IOException {
+            if (offset < initial.length) {
+                return initial[offset++] & 0xFF;
+            }
+            return base.read();
+        }
+
+        @Override
+        public int read(byte[] buffer, int off, int len) throws IOException {
+            if (buffer == null) {
+                throw new NullPointerException();
+            }
+            if (off < 0 || len < 0 || len > buffer.length - off) {
+                throw new IndexOutOfBoundsException();
+            }
+            if (len == 0) {
+                return 0;
+            }
+            if (offset < initial.length) {
+                int count = Math.min(len, initial.length - offset);
+                System.arraycopy(initial, offset, buffer, off, count);
+                offset += count;
+                return count;
+            }
+            return base.read(buffer, off, len);
+        }
+
+        @Override
+        public long skip(long n) throws IOException {
+            if (n <= 0L) {
+                return 0L;
+            }
+            if (offset < initial.length) {
+                long skipped = Math.min(n, (long) (initial.length - offset));
+                offset += (int) skipped;
+                return skipped;
+            }
+            return base.skip(n);
+        }
+
+        @Override
+        public int available() throws IOException {
+            int remaining = initial.length - offset;
+            int baseAvailable = base.available();
+            if (remaining <= 0) {
+                return baseAvailable;
+            }
+            return remaining > Integer.MAX_VALUE - baseAvailable ? Integer.MAX_VALUE : remaining + baseAvailable;
+        }
+
+        @Override
+        public void close() throws IOException {
+            base.close();
         }
     }
 }

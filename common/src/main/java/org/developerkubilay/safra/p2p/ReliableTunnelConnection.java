@@ -303,7 +303,7 @@ final class ReliableTunnelConnection implements AutoCloseable {
         if (!opened || closed.get()) {
             return;
         }
-        sendAcknowledgement(System.currentTimeMillis());
+        sendPacket(P2pPacket.data(token, connectionId, 0, nextExpectedSequence.get(), null));
     }
 
     void failOpenFallback() {
@@ -441,14 +441,14 @@ final class ReliableTunnelConnection implements AutoCloseable {
             markOpened(now);
         }
 
-        incrementDiagnosticCounter(dataPacketsReceived);
-        addDiagnosticCounter(dataBytesReceived, packet.payload().length);
-
         int sequence = packet.sequence();
         if (sequence <= 0) {
             sendAcknowledgement(now);
             return;
         }
+
+        incrementDiagnosticCounter(dataPacketsReceived);
+        addDiagnosticCounter(dataBytesReceived, packet.payload().length);
 
         int expected = nextExpectedSequence.get();
         if (sequence < expected) {

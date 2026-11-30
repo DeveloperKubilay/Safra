@@ -16,11 +16,14 @@ import java.net.DatagramSocket;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -162,6 +165,87 @@ class P2pClientProxyTest {
             assertTrue(disconnected.await(500L, TimeUnit.MILLISECONDS));
             assertTrue(monitored.isRemoteClosed());
             monitored.close();
+        }
+    }
+
+    @Test
+    void monitoredSocketReportsAvailableBytesAfterPrefetchedStreamCompletes() throws Exception {
+        try (ServerSocket listener = new ServerSocket(0, 1, P2pSockets.loopbackAddress());
+             Socket client = new Socket(P2pSockets.loopbackAddress(), listener.getLocalPort());
+             Socket accepted = listener.accept()) {
+            P2pClientProxy.MonitoredClientSocket monitored =
+                new P2pClientProxy.MonitoredClientSocket(accepted, socket -> { });
+            monitored.startWatching();
+            client.getOutputStream().write(new byte[]{1, 2, 3, 4});
+            client.getOutputStream().flush();
+            Thread.sleep(100L);
+
+            InputStream in = monitored.getInputStream();
+            assertArrayEquals(new byte[]{1, 2, 3, 4}, readExactly(in, 4));
+            assertEquals(0, in.available());
+
+            client.getOutputStream().write(new byte[]{5, 6, 7});
+            client.getOutputStream().flush();
+            long deadline = System.currentTimeMillis() + 1_000L;
+            while (in.available() <= 0 && System.currentTimeMillis() < deadline) {
+                Thread.sleep(5L);
+            }
+            assertTrue(in.available() > 0);
+            assertArrayEquals(new byte[]{5, 6, 7}, readExactly(in, 3));
+            monitored.close();
+        }
+    }
+
+    @Test
+    void sendPingElicitsAcknowledgementFromPeer() throws Exception {
+        ScheduledExecutorService scheduler = P2pRuntime.schedulerPool(2);
+        List<P2pPacket> clientSent = Collections.synchronizedList(new ArrayList<P2pPacket>());
+        List<P2pPacket> hostSent = Collections.synchronizedList(new ArrayList<P2pPacket>());
+        try (ServerSocket listener = new ServerSocket(0, 1, P2pSockets.loopbackAddress());
+             Socket clientSide = new Socket(P2pSockets.loopbackAddress(), listener.getLocalPort());
+             Socket serverSide = listener.accept()) {
+            ReliableTunnelConnection clientConn = new ReliableTunnelConnection(
+                LoggerFactory.getLogger(getClass()),
+                "client",
+                7,
+                11,
+                new InetSocketAddress(P2pSockets.loopbackAddress(), 1),
+                clientSide,
+                (packet, addr) -> clientSent.add(packet),
+                id -> { },
+                scheduler,
+                true
+            );
+            ReliableTunnelConnection hostConn = new ReliableTunnelConnection(
+                LoggerFactory.getLogger(getClass()),
+                "host",
+                7,
+                11,
+                new InetSocketAddress(P2pSockets.loopbackAddress(), 2),
+                serverSide,
+                (packet, addr) -> hostSent.add(packet),
+                id -> { },
+                scheduler,
+                false
+            );
+            try {
+                clientConn.handlePacket(P2pPacket.openAck(7, 11));
+                assertTrue(clientConn.isOpened());
+                clientSent.clear();
+                clientConn.sendPing();
+                assertEquals(1, clientSent.size());
+                P2pPacket ping = clientSent.get(0);
+                assertEquals(P2pPacket.Type.DATA, ping.type());
+                assertEquals(0, ping.sequence());
+                hostConn.handlePacket(ping);
+                assertFalse(hostSent.isEmpty());
+                assertEquals(P2pPacket.Type.ACK, hostSent.get(hostSent.size() - 1).type());
+            } finally {
+                clientConn.close();
+                hostConn.close();
+            }
+        } finally {
+            scheduler.shutdownNow();
         }
     }
 
