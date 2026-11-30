@@ -5,6 +5,9 @@
   "compatibilityLevel": "JAVA_8",
   "client": [
     "AddServerScreenMixin",
+    "ClientConnectionMixin",
+    "ClientPlayDisconnectMixin",
+    "ConnectScreenMixin",
     "DisconnectedScreenMixin",
     "DirectConnectScreenMixin",
     "HostPermissionsMixin",

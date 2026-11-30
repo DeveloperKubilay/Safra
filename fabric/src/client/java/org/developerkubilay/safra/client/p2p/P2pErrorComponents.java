@@ -23,6 +23,9 @@ public final class P2pErrorComponents {
     }
 
     public static Text disconnectFailure(Text details) {
+        if (details != null && details.getString().startsWith("Safra Error:")) {
+            return details;
+        }
         P2pManager.ClientFailureContext context = P2pManager.getInstance().consumeClientFailureContext();
         if (!context.p2p()) {
             return details;

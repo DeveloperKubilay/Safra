@@ -39,7 +39,7 @@ final class ReliableTunnelConnection implements AutoCloseable {
 
     private final Logger logger;
     private final String side;
-    private final int token;
+    private volatile int token;
     private final int connectionId;
     private volatile InetSocketAddress remoteAddress;
     private final Socket tcpSocket;
@@ -110,6 +110,9 @@ final class ReliableTunnelConnection implements AutoCloseable {
     private volatile int openPacketsSent;
     private volatile boolean openFallbackStarted;
     private volatile boolean openFallbackPending;
+    private volatile long openFallbackDelayMs = P2pConstants.DIRECT_OPEN_FALLBACK_MS;
+    private volatile long openTimeoutMs = P2pConstants.OPEN_TIMEOUT_MS;
+    private volatile Runnable onOpened;
     private volatile long lastPayloadSentAt = System.currentTimeMillis();
     private volatile long lastAcknowledgementProgressAt = System.currentTimeMillis();
     private volatile long retransmitTimeoutMs = P2pConstants.INITIAL_RESEND_MS;
@@ -210,7 +213,11 @@ final class ReliableTunnelConnection implements AutoCloseable {
     }
 
     void start() throws IOException {
-        P2pSockets.tune(tcpSocket);
+        if (initiator) {
+            P2pSockets.tuneClient(tcpSocket);
+        } else {
+            P2pSockets.tuneHost(tcpSocket);
+        }
 
         Thread readerThread = P2pRuntime.start(side + "-udp-reader-" + connectionId, this::tcpReaderLoop);
         Thread writerThread = P2pRuntime.start(side + "-udp-writer-" + connectionId, this::tcpWriterLoop);
@@ -243,26 +250,60 @@ final class ReliableTunnelConnection implements AutoCloseable {
     }
 
     void retryOpen(InetSocketAddress fallbackRemoteAddress) {
-        retryOpen(fallbackRemoteAddress, false);
+        retryOpen(fallbackRemoteAddress, token, openFallbackDelayMs, P2pConstants.OPEN_TIMEOUT_MS, false);
     }
 
     void retryDirectOpen(InetSocketAddress fallbackRemoteAddress) {
-        retryOpen(fallbackRemoteAddress, true);
+        retryOpen(fallbackRemoteAddress, token, P2pConstants.DIRECT_OPEN_FALLBACK_MS, P2pConstants.OPEN_TIMEOUT_MS, true);
     }
 
-    private void retryOpen(InetSocketAddress fallbackRemoteAddress, boolean allowAnotherFallback) {
+    void retryOpen(InetSocketAddress fallbackRemoteAddress, int updatedToken, long fallbackDelayMs, long timeoutMs, boolean allowAnotherFallback) {
         if (closed.get() || fallbackRemoteAddress == null || fallbackRemoteAddress.isUnresolved()) {
             failOpenFallback();
             return;
         }
         long now = System.currentTimeMillis();
         remoteAddress = fallbackRemoteAddress;
+        if (updatedToken != 0) {
+            token = updatedToken;
+        }
+        openFallbackDelayMs = fallbackDelayMs;
+        openTimeoutMs = timeoutMs;
         openFallbackStarted = !allowAnotherFallback;
         openFallbackPending = false;
         openStartedAt = now;
         lastOpenPacketAt = 0L;
         openPacketsSent = 0;
         sendOpen(now);
+    }
+
+    void setOpenTimeoutMs(long timeoutMs) {
+        openTimeoutMs = timeoutMs;
+    }
+
+    void setOnOpened(Runnable onOpened) {
+        this.onOpened = onOpened;
+    }
+
+    int token() {
+        return token;
+    }
+
+    void updateToken(int updatedToken) {
+        if (updatedToken != 0) {
+            token = updatedToken;
+        }
+    }
+
+    boolean ownsSocket(Socket candidate) {
+        return candidate == tcpSocket;
+    }
+
+    void sendPing() {
+        if (!opened || closed.get()) {
+            return;
+        }
+        sendAcknowledgement(System.currentTimeMillis());
     }
 
     void failOpenFallback() {
@@ -534,7 +575,7 @@ final class ReliableTunnelConnection implements AutoCloseable {
         observeMaintenanceTickGap(now);
         if (initiator && !opened) {
             if (!openFallbackStarted && openFallbackHandler != null
-                && now - openStartedAt >= P2pConstants.DIRECT_OPEN_FALLBACK_MS) {
+                && now - openStartedAt >= openFallbackDelayMs) {
                 openFallbackStarted = true;
                 openFallbackPending = true;
                 P2pRuntime.start(side + "-turn-fallback-" + connectionId, () -> openFallbackHandler.fallback(this));
@@ -543,8 +584,8 @@ final class ReliableTunnelConnection implements AutoCloseable {
             if (openFallbackPending) {
                 return;
             }
-            if (now - openStartedAt > P2pConstants.OPEN_TIMEOUT_MS) {
-                logger.debug("{} connection {} could not open UDP tunnel to {} within {} ms", side, connectionId, remoteAddress, P2pConstants.OPEN_TIMEOUT_MS);
+            if (now - openStartedAt > openTimeoutMs) {
+                logger.debug("{} connection {} could not open UDP tunnel to {} within {} ms", side, connectionId, remoteAddress, openTimeoutMs);
                 closeLocally("open timeout");
                 return;
             }
@@ -652,6 +693,10 @@ final class ReliableTunnelConnection implements AutoCloseable {
             updateRetransmitTimeout(now - openStartedAt);
         }
         openLatch.countDown();
+        Runnable callback = onOpened;
+        if (callback != null) {
+            callback.run();
+        }
         logger.debug("{} connection {} UDP tunnel opened with {}", side, connectionId, remoteAddress);
     }
 

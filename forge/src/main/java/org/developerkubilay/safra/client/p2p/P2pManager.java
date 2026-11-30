@@ -46,6 +46,10 @@ public final class P2pManager {
         return INSTANCE;
     }
 
+    public void warmUpHost() {
+        org.developerkubilay.safra.p2p.P2pHostSupport.warmUp();
+    }
+
     public synchronized CompletableFuture<P2pShareCode> startHostingAsync(int tcpPort) {
         return startHostingAsync(tcpPort, null, null);
     }
@@ -60,6 +64,7 @@ public final class P2pManager {
 
     public synchronized CompletableFuture<P2pShareCode> startHostingAsync(int tcpPort, String fixedCode, String worldCode, Runnable relayReadyHandler) {
         stopHosting();
+        org.developerkubilay.safra.p2p.P2pHostSupport.warmUp();
 
         String rendezvousCode = P2pConstants.useApi30Rendezvous()
             ? P2pHostSupport.resolvePreferredRendezvousCode(fixedCode)
@@ -146,8 +151,9 @@ public final class P2pManager {
 
     public CompletableFuture<RewriteResult> createRewriteAsync(ServerData originalServerInfo) {
         Objects.requireNonNull(originalServerInfo, "originalServerInfo");
-        ServerData snapshot = new ServerData(originalServerInfo.serverName, originalServerInfo.serverIP, originalServerInfo.isOnLAN());
+        ServerData snapshot = new ServerData(originalServerInfo.serverName, originalServerInfo.serverIP, true);
         snapshot.copyFrom(originalServerInfo);
+        safra$setLan(snapshot, true);
 
         long generation;
         synchronized (this) {
@@ -226,8 +232,9 @@ public final class P2pManager {
             pendingDirectShareFailureContext = !shareCode.isRendezvous();
         }
         String localAddress = P2pConstants.LOCAL_PROXY_HOST + ":" + localPort;
-        ServerData rewritten = new ServerData(originalServerInfo.serverName, localAddress, originalServerInfo.isOnLAN());
+        ServerData rewritten = new ServerData(originalServerInfo.serverName, localAddress, true);
         rewritten.copyFrom(originalServerInfo);
+        safra$setLan(rewritten, true);
         rewritten.serverIP = localAddress;
         String worldCode = proxy.worldCode();
         rewritten.serverName = (worldCode != null && !worldCode.trim().isEmpty()) ? worldCode : shareCode.toDisplayCode();
@@ -335,6 +342,33 @@ public final class P2pManager {
         if (activeClientProxy != null) {
             activeClientProxy.close();
             activeClientProxy = null;
+        }
+    }
+
+    private static void safra$setLan(ServerData target, boolean lan) {
+        if (target == null) {
+            return;
+        }
+        for (String fieldName : new String[]{"lan", "lanServer", "field_78842_g", "field_105417_", "f_105417_"}) {
+            try {
+                java.lang.reflect.Field field = ServerData.class.getDeclaredField(fieldName);
+                field.setAccessible(true);
+                field.setBoolean(target, lan);
+                return;
+            } catch (ReflectiveOperationException ignored) {
+            }
+        }
+        for (java.lang.reflect.Field field : ServerData.class.getDeclaredFields()) {
+            if (field.getType() == boolean.class && !java.lang.reflect.Modifier.isStatic(field.getModifiers())) {
+                try {
+                    field.setAccessible(true);
+                    field.setBoolean(target, lan);
+                    if (target.isOnLAN() == lan) {
+                        return;
+                    }
+                } catch (Exception ignored) {
+                }
+            }
         }
     }
 

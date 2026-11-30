@@ -114,6 +114,69 @@ class P2pTurnChannelTest {
     }
 
     @Test
+    void fallsBackToSendIndicationsWhenChannelNumbersAreExhausted() throws Exception {
+        try (Fixture fixture = new Fixture(false, 1500)) {
+            set(fixture.transport, "nextChannel", 0x5000);
+            InetSocketAddress peer = new InetSocketAddress("192.0.2.1", 25565);
+            byte[] payload = new byte[]{4, 5, 6};
+            FutureTask<Void> relay = fixture.run(() -> {
+                byte[] request = fixture.read();
+                P2pTurnMessage permission = P2pTurnMessage.parse(request, request.length);
+                assertEquals(P2pTurnProtocol.TURN_CREATE_PERMISSION_REQUEST, permission.type());
+                fixture.write(response(permission, P2pTurnProtocol.TURN_CREATE_PERMISSION_RESPONSE));
+                byte[] frame = fixture.read();
+                P2pTurnMessage indication = P2pTurnMessage.parse(frame, frame.length);
+                assertEquals(P2pTurnProtocol.TURN_SEND_INDICATION, indication.type());
+                assertEquals(peer, indication.xorAddress(P2pTurnProtocol.ATTR_XOR_PEER_ADDRESS));
+                assertArrayEquals(payload, indication.attribute(P2pTurnProtocol.ATTR_DATA));
+                return null;
+            });
+            fixture.transport.send(new DatagramPacket(payload, payload.length, peer));
+            relay.get(3, TimeUnit.SECONDS);
+            assertTrue(((Map<?, ?>) get(fixture.transport, "channelsByNumber")).isEmpty());
+        }
+    }
+
+    @Test
+    void aSlowChannelRenewalDoesNotBlockAnotherPeer() throws Exception {
+        try (Fixture fixture = new Fixture(false, 1500)) {
+            InetSocketAddress slowPeer = new InetSocketAddress("192.0.2.1", 25565);
+            InetSocketAddress healthyPeer = new InetSocketAddress("192.0.2.2", 25565);
+            Class<?> channelType = Class.forName(P2pTurnDatagramTransport.class.getName() + "$PeerChannel");
+            Constructor<?> constructor = channelType.getDeclaredConstructor(int.class, InetSocketAddress.class);
+            constructor.setAccessible(true);
+            Object slow = constructor.newInstance(0x4000, slowPeer);
+            Object healthy = constructor.newInstance(0x4001, healthyPeer);
+            long expiry = System.nanoTime() + TimeUnit.MINUTES.toNanos(1);
+            set(healthy, "expiresAtNanos", expiry);
+            set(healthy, "permissionExpiresAtNanos", expiry);
+            @SuppressWarnings("unchecked")
+            Map<String, Object> channels = (Map<String, Object>) get(fixture.transport, "channelsByPeer");
+            channels.put(P2pTurnProtocol.permissionKey(slowPeer), slow);
+            channels.put(P2pTurnProtocol.permissionKey(healthyPeer), healthy);
+            Method bind = P2pTurnDatagramTransport.class.getDeclaredMethod("bindChannel", channelType);
+            bind.setAccessible(true);
+            FutureTask<Void> renewal = fixture.run(() -> {
+                bind.invoke(fixture.transport, slow);
+                return null;
+            });
+            byte[] request = fixture.read();
+            P2pTurnMessage message = P2pTurnMessage.parse(request, request.length);
+            FutureTask<Void> send = fixture.run(() -> {
+                fixture.transport.send(new DatagramPacket(new byte[]{1}, 1, healthyPeer));
+                return null;
+            });
+            try {
+                send.get(500, TimeUnit.MILLISECONDS);
+                assertEquals(0x4001, ByteBuffer.wrap(fixture.read()).getShort() & 0xFFFF);
+            } finally {
+                fixture.write(response(message, P2pTurnProtocol.TURN_CHANNEL_BIND_RESPONSE));
+            }
+            renewal.get(3, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
     void ignoresUnknownExpiredAndTruncatedChannelFrames() throws Exception {
         try (Fixture fixture = new Fixture(false, 1500)) {
             Class<?> channelType = Class.forName(P2pTurnDatagramTransport.class.getName() + "$PeerChannel");

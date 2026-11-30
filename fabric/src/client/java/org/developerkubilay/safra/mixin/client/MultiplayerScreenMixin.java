@@ -12,6 +12,7 @@ import net.minecraft.text.TranslatableText;
 import org.developerkubilay.safra.client.p2p.P2pManager;
 import org.developerkubilay.safra.client.p2p.P2pConnectingScreen;
 import org.developerkubilay.safra.client.p2p.P2pErrorComponents;
+import org.developerkubilay.safra.p2p.P2pClientProxy;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -46,6 +47,7 @@ abstract class MultiplayerScreenMixin {
                     return;
                 }
                 if (throwable != null) {
+                    P2pClientProxy.clearConnectAttempt();
                     Throwable cause = throwable;
                     if (throwable instanceof CompletionException && ((CompletionException) throwable).getCause() != null) {
                         cause = ((CompletionException) throwable).getCause();

@@ -214,14 +214,16 @@ abstract class OpenToLanScreenMixin extends Screen {
             tcpPort, hidden ? "hidden" : shareCodeText);
         this.client.keyboard.setClipboard(shareCodeText);
 
-        Text shareText = new LiteralText(shareCodeText)
-            .setStyle(Style.EMPTY
-                .withColor(Formatting.AQUA)
-                .withFormatting(Formatting.UNDERLINE)
-                .withInsertion(shareCodeText)
-                .withClickEvent(new ClickEvent(ClickEvent.Action.COPY_TO_CLIPBOARD, shareCodeText))
-                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, new TranslatableText("safra.p2p.copy_hint")))
-            );
+        Style style = Style.EMPTY
+            .withColor(Formatting.AQUA)
+            .withFormatting(Formatting.UNDERLINE)
+            .withInsertion(shareCodeText)
+            .withClickEvent(new ClickEvent(ClickEvent.Action.COPY_TO_CLIPBOARD, shareCodeText));
+        style = safra$withHoverEvent(
+            style,
+            new HoverEvent(HoverEvent.Action.SHOW_TEXT, new TranslatableText("safra.p2p.copy_hint"))
+        );
+        Text shareText = new LiteralText(shareCodeText).setStyle(style);
         if (!hidden) {
             this.client.inGameHud.getChatHud().addMessage(new TranslatableText("safra.p2p.host.started", shareText));
         }
@@ -235,6 +237,20 @@ abstract class OpenToLanScreenMixin extends Screen {
             this.client.inGameHud.getChatHud().addMessage(new TranslatableText("safra.p2p.host.copied"));
         }
         this.client.inGameHud.getChatHud().addMessage(new TranslatableText("safra.p2p.host.instructions"));
+    }
+
+    @Unique
+    private static Style safra$withHoverEvent(Style base, HoverEvent hoverEvent) {
+        for (String methodName : new String[]{"withHoverEvent", "setHoverEvent", "method_10949"}) {
+            try {
+                Object updated = Style.class.getMethod(methodName, HoverEvent.class).invoke(base, hoverEvent);
+                if (updated instanceof Style) {
+                    return (Style) updated;
+                }
+            } catch (ReflectiveOperationException ignored) {
+            }
+        }
+        return base;
     }
 
     @Unique

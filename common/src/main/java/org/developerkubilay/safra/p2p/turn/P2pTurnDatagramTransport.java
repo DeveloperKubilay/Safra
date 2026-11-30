@@ -45,6 +45,7 @@ public final class P2pTurnDatagramTransport implements P2pDatagramTransport {
     private final String clientTransport;
     private final int requestTimeoutMs;
     private final Object sendMonitor = new Object();
+    private final Object channelTableMonitor = new Object();
     private final SecureRandom random = new SecureRandom();
     private final BlockingQueue<ReceivedDatagram> incoming = new ArrayBlockingQueue<ReceivedDatagram>(P2pConstants.DATAGRAM_QUEUE_CAPACITY);
     private final Map<String, CompletableFuture<P2pTurnMessage>> pendingTransactions = new ConcurrentHashMap<String, CompletableFuture<P2pTurnMessage>>();
@@ -91,13 +92,9 @@ public final class P2pTurnDatagramTransport implements P2pDatagramTransport {
         trace("turn " + role + " open start servers=" + describeServers(credentials)
             + " timeoutMs=" + P2pConstants.TURN_REQUEST_TIMEOUT_MS);
         for (int attempt = 0; attempt < P2pConstants.TURN_UDP_ATTEMPTS; attempt++) {
-            for (P2pTurnCredentials.TurnServer server : credentials.udpServers()) {
-                try {
-                    return openDatagram(logger, role, credentials, server);
-                } catch (IOException exception) {
-                    failures.add(refused(logger, role, "udp", server, exception));
-                    trace("turn " + role + " failed server=" + describeServer(server) + " error=" + exception.toString());
-                }
+            P2pTurnDatagramTransport transport = openDatagramRace(logger, role, credentials, failures);
+            if (transport != null) {
+                return transport;
             }
         }
 
@@ -124,6 +121,119 @@ public final class P2pTurnDatagramTransport implements P2pDatagramTransport {
         throw new IOException("TURN relay could not be opened: " + String.join(" | ", failures));
     }
 
+    private static P2pTurnDatagramTransport openDatagramRace(Logger logger, String role,
+                                                             P2pTurnCredentials credentials,
+                                                             List<String> failures) throws IOException {
+        List<P2pTurnCredentials.TurnServer> servers = credentials.udpServers();
+        if (servers.isEmpty()) {
+            return null;
+        }
+        if (servers.size() == 1) {
+            P2pTurnCredentials.TurnServer server = servers.get(0);
+            try {
+                P2pTurnDatagramTransport transport = openDatagram(logger, role, credentials, server, null, null);
+                logger.info("Safra TURN {} transport active via UDP: {}", role, describeServer(server));
+                return transport;
+            } catch (IOException exception) {
+                failures.add(refused(logger, role, "udp", server, exception));
+                trace("turn " + role + " failed server=" + describeServer(server) + " error=" + exception.toString());
+                return null;
+            }
+        }
+
+        final java.util.concurrent.atomic.AtomicReference<P2pTurnDatagramTransport> winner =
+            new java.util.concurrent.atomic.AtomicReference<P2pTurnDatagramTransport>();
+        final java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
+        final java.util.Set<AutoCloseable> activeResources =
+            java.util.Collections.newSetFromMap(new ConcurrentHashMap<AutoCloseable, Boolean>());
+        final List<String> roundFailures = java.util.Collections.synchronizedList(new ArrayList<String>());
+        final java.util.concurrent.CountDownLatch roundDone = new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.atomic.AtomicInteger pending = new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicBoolean allLaunched = new java.util.concurrent.atomic.AtomicBoolean();
+
+        for (int index = 0; index < servers.size(); index++) {
+            if (winner.get() != null) {
+                break;
+            }
+            final P2pTurnCredentials.TurnServer server = servers.get(index);
+            final java.util.concurrent.CountDownLatch attemptFinished = new java.util.concurrent.CountDownLatch(1);
+            pending.incrementAndGet();
+            P2pRuntime.start("safra-turn-udp-" + role + "-" + index, () -> {
+                try {
+                    P2pTurnDatagramTransport transport = openDatagram(
+                        logger, role, credentials, server, activeResources, cancelled);
+                    if (winner.compareAndSet(null, transport)) {
+                        cancelled.set(true);
+                        closeCompetingResources(activeResources, transport, transport.datagramSocket);
+                        logger.info("Safra TURN {} transport active via UDP: {}", role, describeServer(server));
+                        roundDone.countDown();
+                    } else {
+                        transport.close();
+                    }
+                } catch (IOException exception) {
+                    if (!cancelled.get()) {
+                        roundFailures.add(refused(logger, role, "udp", server, exception));
+                        trace("turn " + role + " failed server=" + describeServer(server) + " error=" + exception.toString());
+                    }
+                } finally {
+                    attemptFinished.countDown();
+                    if (pending.decrementAndGet() == 0 && allLaunched.get()) {
+                        roundDone.countDown();
+                    }
+                }
+            });
+
+            if (index + 1 < servers.size()) {
+                try {
+                    attemptFinished.await(P2pConstants.TURN_UDP_STAGGER_DELAY_MS, TimeUnit.MILLISECONDS);
+                } catch (InterruptedException exception) {
+                    cancelled.set(true);
+                    closeCompetingResources(activeResources, null, null);
+                    Thread.currentThread().interrupt();
+                    throw new IOException("TURN UDP race was interrupted", exception);
+                }
+                if (winner.get() != null) {
+                    break;
+                }
+            }
+        }
+
+        allLaunched.set(true);
+        if (pending.get() == 0) {
+            roundDone.countDown();
+        }
+
+        try {
+            roundDone.await();
+        } catch (InterruptedException exception) {
+            cancelled.set(true);
+            closeCompetingResources(activeResources, null, null);
+            Thread.currentThread().interrupt();
+            throw new IOException("TURN UDP race was interrupted", exception);
+        }
+
+        P2pTurnDatagramTransport selected = winner.get();
+        if (selected != null) {
+            return selected;
+        }
+        failures.addAll(roundFailures);
+        return null;
+    }
+
+    private static void closeCompetingResources(java.util.Set<AutoCloseable> activeResources,
+                                                P2pTurnDatagramTransport keeper,
+                                                DatagramSocket keeperSocket) {
+        for (AutoCloseable resource : activeResources) {
+            if (resource == keeper || resource == keeperSocket) {
+                continue;
+            }
+            try {
+                resource.close();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
     private static String refused(Logger logger, String role, String scheme,
                                   P2pTurnCredentials.TurnServer server, IOException exception) {
         String endpoint = scheme + "://" + server.host() + ":" + server.port();
@@ -138,14 +248,28 @@ public final class P2pTurnDatagramTransport implements P2pDatagramTransport {
     }
 
     private static P2pTurnDatagramTransport openDatagram(Logger logger, String role, P2pTurnCredentials credentials,
-                                                         P2pTurnCredentials.TurnServer server) throws IOException {
+                                                         P2pTurnCredentials.TurnServer server,
+                                                         java.util.Set<AutoCloseable> activeResources,
+                                                         java.util.concurrent.atomic.AtomicBoolean cancelled) throws IOException {
         DatagramSocket socket = null;
         P2pTurnDatagramTransport started = null;
         try {
+            if (cancelled != null && cancelled.get()) {
+                throw new IOException("TURN UDP attempt cancelled");
+            }
             trace("turn " + role + " trying server=" + describeServer(server));
             InetSocketAddress serverAddress = P2pTurnProtocol.resolveServer(server);
+            if (cancelled != null && cancelled.get()) {
+                throw new IOException("TURN UDP attempt cancelled");
+            }
             trace("turn " + role + " resolved server=" + describeServer(server) + " -> " + serverAddress);
             socket = P2pSockets.datagramSocket();
+            if (activeResources != null) {
+                activeResources.add(socket);
+                if (cancelled != null && cancelled.get()) {
+                    throw new IOException("TURN UDP attempt cancelled");
+                }
+            }
             socket.connect(serverAddress);
             trace("turn " + role + " connected local=" + socket.getLocalSocketAddress() + " remote=" + serverAddress);
             P2pTurnDatagramTransport transport = new P2pTurnDatagramTransport(
@@ -160,9 +284,14 @@ public final class P2pTurnDatagramTransport implements P2pDatagramTransport {
                 credentials.credential()
             );
             started = transport;
+            if (activeResources != null) {
+                activeResources.add(transport);
+                if (cancelled != null && cancelled.get()) {
+                    throw new IOException("TURN UDP attempt cancelled");
+                }
+            }
             transport.start(credentials.ttlSeconds());
             trace("turn " + role + " ready relay=" + transport.relayAddress + " via=" + serverAddress);
-            logger.info("Safra TURN {} transport active via UDP: {}", role, describeServer(server));
             return transport;
         } catch (IOException exception) {
             if (started != null) {
@@ -171,6 +300,15 @@ public final class P2pTurnDatagramTransport implements P2pDatagramTransport {
                 socket.close();
             }
             throw exception;
+        } finally {
+            if (activeResources != null) {
+                if (started != null) {
+                    activeResources.remove(started);
+                }
+                if (socket != null) {
+                    activeResources.remove(socket);
+                }
+            }
         }
     }
 
@@ -262,7 +400,9 @@ public final class P2pTurnDatagramTransport implements P2pDatagramTransport {
         }
         PeerChannel channel = ensureChannel(remoteAddress);
         byte[] payload = Arrays.copyOfRange(packet.getData(), packet.getOffset(), packet.getOffset() + packet.getLength());
-        sendBytes(P2pTurnProtocol.channelData(channel.number, payload));
+        sendBytes(channel.number == 0
+            ? P2pTurnProtocol.buildSendIndication(random, remoteAddress, payload)
+            : P2pTurnProtocol.channelData(channel.number, payload));
     }
 
     @Override
@@ -295,6 +435,7 @@ public final class P2pTurnDatagramTransport implements P2pDatagramTransport {
             }
             scheduler.shutdownNow();
         }
+        sendDeallocateBestEffort();
         if (datagramSocket != null) {
             datagramSocket.close();
         }
@@ -405,36 +546,74 @@ public final class P2pTurnDatagramTransport implements P2pDatagramTransport {
         }
     }
 
-    private synchronized PeerChannel ensureChannel(InetSocketAddress address) throws IOException {
+    private void sendDeallocateBestEffort() {
+        if (relayAddress == null || realm.trim().isEmpty() || nonce.trim().isEmpty()) {
+            return;
+        }
+        try {
+            byte[] request = P2pTurnProtocol.buildRequest(
+                random,
+                username,
+                realm,
+                nonce,
+                credential,
+                P2pTurnProtocol.TURN_REFRESH_REQUEST,
+                (out, transactionId) -> P2pTurnProtocol.putLifetime(out, 0),
+                P2pTurnProtocol.AuthMode.LONG_TERM
+            );
+            sendBytes(request);
+        } catch (IOException | RuntimeException ignored) {
+        }
+    }
+
+    private PeerChannel ensureChannel(InetSocketAddress address) throws IOException {
         String key = P2pTurnProtocol.permissionKey(address);
         PeerChannel channel = channelsByPeer.get(key);
-        if (channel == null) {
-            if (nextChannel > 0x4FFF) {
-                throw new IOException("TURN channel limit reached");
-            }
-            channel = new PeerChannel(nextChannel++, address);
-            channelsByPeer.put(key, channel);
-            channelsByNumber.put(channel.number, channel);
+        long now = System.nanoTime();
+        if (channel != null && now - Math.min(channel.expiresAtNanos, channel.permissionExpiresAtNanos) < 0L) {
+            return channel;
         }
-        if (System.nanoTime() - Math.min(channel.expiresAtNanos, channel.permissionExpiresAtNanos) >= 0) {
-            bindChannel(channel);
+        if (channel == null) {
+            synchronized (channelTableMonitor) {
+                channel = channelsByPeer.get(key);
+                if (channel == null) {
+                    int number = nextChannel > 0x4FFF ? 0 : nextChannel++;
+                    channel = new PeerChannel(number, address);
+                    channelsByPeer.put(key, channel);
+                    if (number != 0) {
+                        channelsByNumber.put(number, channel);
+                    }
+                }
+            }
+        }
+        synchronized (channel) {
+            if (System.nanoTime() - Math.min(channel.expiresAtNanos, channel.permissionExpiresAtNanos) >= 0L) {
+                bindChannel(channel);
+            }
         }
         return channel;
     }
 
-    private synchronized void bindChannel(PeerChannel channel) throws IOException {
-        long previousExpiry = channel.expiresAtNanos;
-        channel.expiresAtNanos = Math.max(previousExpiry, System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(requestTimeoutMs));
-        try {
-            sendTurnRequest(P2pTurnProtocol.TURN_CHANNEL_BIND_REQUEST, (out, transactionId) -> {
-                P2pTurnProtocol.putChannelNumber(out, channel.number);
-                P2pTurnProtocol.putXorPeerAddress(out, channel.address, transactionId);
-            }, false);
-            channel.expiresAtNanos = System.nanoTime() + TimeUnit.MINUTES.toNanos(10);
-            channel.permissionExpiresAtNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(permissionLifetimeSeconds());
-        } catch (IOException exception) {
-            channel.expiresAtNanos = previousExpiry;
-            throw exception;
+    private void bindChannel(PeerChannel channel) throws IOException {
+        synchronized (channel) {
+            long previousExpiry = channel.expiresAtNanos;
+            channel.expiresAtNanos = Math.max(previousExpiry, System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(requestTimeoutMs));
+            try {
+                if (channel.number == 0) {
+                    sendTurnRequest(P2pTurnProtocol.TURN_CREATE_PERMISSION_REQUEST, (out, transactionId) ->
+                        P2pTurnProtocol.putXorPeerAddress(out, channel.address, transactionId), false);
+                } else {
+                    sendTurnRequest(P2pTurnProtocol.TURN_CHANNEL_BIND_REQUEST, (out, transactionId) -> {
+                        P2pTurnProtocol.putChannelNumber(out, channel.number);
+                        P2pTurnProtocol.putXorPeerAddress(out, channel.address, transactionId);
+                    }, false);
+                }
+                channel.expiresAtNanos = System.nanoTime() + TimeUnit.MINUTES.toNanos(10);
+                channel.permissionExpiresAtNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(permissionLifetimeSeconds());
+            } catch (IOException exception) {
+                channel.expiresAtNanos = previousExpiry;
+                throw exception;
+            }
         }
     }
 

@@ -143,17 +143,34 @@ abstract class IntegratedServerMixin {
                 style = Style.class.newInstance();
             }
             ClickEvent click = new ClickEvent(ClickEvent.Action.COPY_TO_CLIPBOARD, shareCodeText);
-            HoverEvent hover = new HoverEvent(HoverEvent.Action.SHOW_TEXT, new TranslationTextComponent("safra.p2p.copy_hint"));
+            @SuppressWarnings("unchecked")
+            HoverEvent.Action<ITextComponent> showTextAction = (HoverEvent.Action<ITextComponent>) safra$showTextAction();
+            HoverEvent hover = showTextAction == null ? null : new HoverEvent(showTextAction, new TranslationTextComponent("safra.p2p.copy_hint"));
             Object currentStyle = safra$invokeStyleClickEvent(style, click);
             if (currentStyle == null) currentStyle = style;
-            currentStyle = safra$invokeStyleHoverEvent(currentStyle, hover);
-            if (currentStyle == null) currentStyle = style;
+            if (hover != null) {
+                currentStyle = safra$invokeStyleHoverEvent(currentStyle, hover);
+                if (currentStyle == null) currentStyle = style;
+            }
             currentStyle = safra$invokeStyleInsertion(currentStyle, shareCodeText);
             if (currentStyle == null) currentStyle = style;
             text.getClass().getMethod("setStyle", Style.class).invoke(text, currentStyle);
         } catch (ReflectiveOperationException ignored) {
         }
         return safra$withStyle(text, TextFormatting.AQUA, TextFormatting.UNDERLINE);
+    }
+
+    private static HoverEvent.Action<?> safra$showTextAction() {
+        for (String name : new String[]{"SHOW_TEXT", "field_230550_a_", "f_130831_"}) {
+            try {
+                Object value = HoverEvent.Action.class.getField(name).get(null);
+                if (value instanceof HoverEvent.Action) {
+                    return (HoverEvent.Action<?>) value;
+                }
+            } catch (ReflectiveOperationException ignored) {
+            }
+        }
+        return HoverEvent.Action.getValueByCanonicalName("show_text");
     }
 
     private static void safra$publishStartFailure(Minecraft client, int tcpPort, Throwable throwable) {

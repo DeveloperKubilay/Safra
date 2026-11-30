@@ -1,21 +1,42 @@
 package org.developerkubilay.safra.p2p;
 
 import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.Locale;
-import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class P2pHostSupport {
+    private static final Logger LOGGER = LoggerFactory.getLogger(P2pHostSupport.class);
+    private static final AtomicBoolean WARMED_UP = new AtomicBoolean(false);
+
     private P2pHostSupport() {
+    }
+
+    public static void warmUp() {
+        if (!WARMED_UP.compareAndSet(false, true)) {
+            return;
+        }
+
+        P2pRuntime.start("safra-warmup", () -> {
+            try {
+                new P2pStunClient();
+                Class.forName(ReliableTunnelConnection.class.getName());
+                Class.forName(P2pHostService.class.getName());
+                LOGGER.debug("Safra P2P classes ready");
+            } catch (Exception | LinkageError exception) {
+                LOGGER.debug("Safra P2P warm-up did not finish: {}", exception.toString());
+            }
+        });
     }
 
     public static int createShareToken() {
         int token;
         do {
-            token = ThreadLocalRandom.current().nextInt();
+            token = java.util.concurrent.ThreadLocalRandom.current().nextInt();
         } while (token == 0);
         return token;
     }

@@ -4,12 +4,15 @@
   "package": "org.developerkubilay.safra.mixin.client",
   "compatibilityLevel": "JAVA_8",
   "client": [
+    "ClientPlayNetHandlerMixin",
+    "ConnectingScreenMixin",
     "DirectConnectServerScreenMixin",
     "DisconnectedScreenMixin",
     "DirectJoinServerScreenMixin",
     "HostPermissionsMixin",
     "IntegratedServerMixin",
     "JoinMultiplayerScreenMixin",
+    "NetworkManagerMixin",
     "ServerStatusPingerMixin",
     "ShareToLanScreenMixin"
   ],
