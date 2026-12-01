@@ -4,6 +4,7 @@ import com.google.common.net.HostAndPort;
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Pattern;
@@ -11,6 +12,7 @@ import java.util.regex.Pattern;
 public final class P2pShareCode {
     public static final int DEFAULT_RENDEZVOUS_CODE_LENGTH = 12;
     public static final int FIXED_RENDEZVOUS_CODE_LENGTH = 16;
+    private static final SecureRandom CODE_RANDOM = new SecureRandom();
     private static final String RENDEZVOUS_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static final Pattern RENDEZVOUS_CODE_PATTERN = Pattern.compile("[A-HJ-NP-Z2-9]{6,16}");
 
@@ -107,13 +109,25 @@ public final class P2pShareCode {
         }
 
         String normalized = rawAddress.trim();
-        if (normalized.toLowerCase(Locale.ROOT).startsWith(P2pConstants.ADDRESS_SCHEME)) {
+        boolean storedAddress = normalized.toLowerCase(Locale.ROOT).startsWith(P2pConstants.ADDRESS_SCHEME);
+        if (storedAddress) {
             normalized = normalized.substring(P2pConstants.ADDRESS_SCHEME.length());
         }
 
         String rendezvousCode = normalizeRendezvousCode(normalized);
         if (rendezvousCode != null) {
             return rendezvous(rendezvousCode);
+        }
+
+        if (storedAddress && !normalized.contains("#")) {
+            String candidate = normalized.endsWith(":25565")
+                ? normalized.substring(0, normalized.length() - 6)
+                : normalized;
+            rendezvousCode = normalizeRendezvousCode(candidate);
+            if (rendezvousCode != null) {
+                return rendezvous(rendezvousCode);
+            }
+            throw new IllegalArgumentException("session not found");
         }
 
         String endpointPart = normalized;
@@ -159,10 +173,9 @@ public final class P2pShareCode {
             throw new IllegalArgumentException("rendezvous code length out of range");
         }
 
-        java.util.concurrent.ThreadLocalRandom random = java.util.concurrent.ThreadLocalRandom.current();
         StringBuilder builder = new StringBuilder(length);
         for (int index = 0; index < length; index++) {
-            builder.append(RENDEZVOUS_CODE_ALPHABET.charAt(random.nextInt(RENDEZVOUS_CODE_ALPHABET.length())));
+            builder.append(RENDEZVOUS_CODE_ALPHABET.charAt(CODE_RANDOM.nextInt(RENDEZVOUS_CODE_ALPHABET.length())));
         }
         return builder.toString();
     }

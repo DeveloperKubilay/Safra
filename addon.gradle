@@ -1,7 +1,44 @@
 import groovy.json.JsonSlurper
+import java.util.Locale
 
 group = "org.developerkubilay"
-version = "1.7.10-1.0-SNAPSHOT"
+
+def devBooleanProperty = { String name ->
+    def value = gradle.startParameter.projectProperties[name]
+    return value != null && Boolean.parseBoolean(value)
+}
+
+def resolvedTestMode = {
+    def normalize = { Object raw ->
+        def value = raw == null ? "" : raw.toString().trim()
+        if (value.isEmpty()) {
+            return "off"
+        }
+
+        def normalized = value.toLowerCase(Locale.ROOT)
+        if (normalized == "off" || normalized == "directthenturn" || normalized == "hostfailsafe") {
+            return normalized
+        }
+
+        throw new GradleException("Unsupported build test mode '${value}'. Supported values: off, directThenTurn, hostFailSafe")
+    }
+
+    def explicitMode = gradle.startParameter.projectProperties["build_mode"]
+        ?: findProperty("build_mode")
+    if (explicitMode != null) {
+        return normalize(explicitMode)
+    }
+
+    if (devBooleanProperty("forceDirectThenTurn")) {
+        return "directthenturn"
+    }
+
+    return "off"
+}.call()
+def resolvedDiagnostics = devBooleanProperty("diagnostics")
+def modVersion = (findProperty("mod_version") ?: "3.3").toString().trim()
+
+version = "1.7.10-${modVersion}"
 
 def generatedLegacyLangDir = layout.buildDirectory.dir("generated/resources/legacyLang")
 
@@ -39,12 +76,13 @@ tasks.register("generateLegacyLang") {
 tasks.processResources.configure {
     dependsOn(tasks.named("generateLegacyLang"))
 
-    def projVersion = project.version.toString()
-    inputs.property("version", projVersion)
+    inputs.property("version", modVersion)
     inputs.property("mod_name", "Safra")
     inputs.property("mod_id", "safra")
     inputs.property("mod_description", "Play Minecraft with your friend for free and without limits.")
     inputs.property("minecraft_version", "1.7.10")
+    inputs.property("test_mode", resolvedTestMode)
+    inputs.property("diagnostics", resolvedDiagnostics)
 
     from(generatedLegacyLangDir)
 
@@ -52,11 +90,11 @@ tasks.processResources.configure {
         expand([
             modId: "safra",
             modName: "Safra",
-            modVersion: projVersion,
+            modVersion: modVersion,
             minecraftVersion: "1.7.10",
             mod_id: "safra",
             mod_name: "Safra",
-            mod_version: projVersion,
+            mod_version: modVersion,
             minecraft_version: "1.7.10",
             mod_description: "Play Minecraft with your friend for free and without limits."
         ])
@@ -64,10 +102,16 @@ tasks.processResources.configure {
 
     filesMatching("safra-build.properties") {
         expand([
-            mod_version: projVersion,
+            mod_version: modVersion,
             minecraft_version: "1.7.10",
             loader_name: "forge",
-            loader_version: "10.13.4.1614"
+            loader_version: "10.13.4.1614",
+            test_mode: resolvedTestMode,
+            diagnostics: resolvedDiagnostics
         ])
     }
+}
+
+tasks.named("test").configure {
+    useJUnitPlatform()
 }

@@ -27,7 +27,7 @@ public final class DedicatedP2pServerManager {
 
         stopHosting();
         CachedRendezvousConfigLoader.initialize(Paths.get("config", "safra-client.json"));
-        RemoteRendezvousBootstrap.initialize();
+        RemoteRendezvousBootstrap.initializeDedicated();
         int tcpPort = server.getServerPort();
         SafraClientConfig config = SafraClientConfig.get();
         String fixedCode = config.isOpenToLanFixedCodeEnabled() ? config.ensureOpenToLanFixedCode() : null;
@@ -53,6 +53,7 @@ public final class DedicatedP2pServerManager {
         if (hostService == null) {
             return;
         }
+        LOGGER.info("Safra P2P dedicated server host stopping");
         hostService.close();
         hostService = null;
     }

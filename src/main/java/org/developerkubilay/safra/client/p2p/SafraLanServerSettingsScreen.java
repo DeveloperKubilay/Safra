@@ -6,7 +6,7 @@ import net.minecraft.client.resources.I18n;
 
 public final class SafraLanServerSettingsScreen extends GuiScreen {
     private final GuiScreen parent;
-    private GuiButton allowCommandsButton;
+    private GuiButton grantHostOperatorButton;
     private GuiButton fixedCodeButton;
 
     public SafraLanServerSettingsScreen(GuiScreen parent) {
@@ -16,7 +16,7 @@ public final class SafraLanServerSettingsScreen extends GuiScreen {
     @Override
     public void initGui() {
         this.buttonList.clear();
-        this.buttonList.add(this.allowCommandsButton = new GuiButton(0, this.width / 2 - 100, this.height / 4 + 24, 200, 20, getAllowCommandsText()));
+        this.buttonList.add(this.grantHostOperatorButton = new GuiButton(0, this.width / 2 - 100, this.height / 4 + 24, 200, 20, getGrantHostOperatorText()));
         this.buttonList.add(this.fixedCodeButton = new GuiButton(1, this.width / 2 - 100, this.height / 4 + 48, 200, 20, getFixedCodeText()));
         this.buttonList.add(new GuiButton(2, this.width / 2 - 100, this.height / 4 + 72, 200, 20, I18n.format("safra.p2p.fixed_code.refresh")));
         this.buttonList.add(new GuiButton(3, this.width / 2 - 100, this.height / 4 + 96, 200, 20, I18n.format("safra.p2p.server_settings.reset")));
@@ -27,8 +27,8 @@ public final class SafraLanServerSettingsScreen extends GuiScreen {
     @Override
     protected void actionPerformed(GuiButton button) {
         if (button.id == 0) {
-            ForgeLanSessionState.setAllowCommandsEnabled(!ForgeLanSessionState.isAllowCommandsEnabled());
-            button.displayString = getAllowCommandsText();
+            ForgeLanSessionState.setGrantHostOperatorEnabled(!ForgeLanSessionState.isGrantHostOperatorEnabled());
+            button.displayString = getGrantHostOperatorText();
         } else if (button.id == 1) {
             ForgeLanSessionState.setFixedCodeEnabled(!ForgeLanSessionState.isFixedCodeEnabled());
             button.displayString = getFixedCodeText();
@@ -36,8 +36,8 @@ public final class SafraLanServerSettingsScreen extends GuiScreen {
             ForgeLanSessionState.regenerateFixedCode();
         } else if (button.id == 3) {
             ForgeLanSessionState.resetServerSettings();
-            if (allowCommandsButton != null) {
-                allowCommandsButton.displayString = getAllowCommandsText();
+            if (grantHostOperatorButton != null) {
+                grantHostOperatorButton.displayString = getGrantHostOperatorText();
             }
             if (fixedCodeButton != null) {
                 fixedCodeButton.displayString = getFixedCodeText();
@@ -54,8 +54,9 @@ public final class SafraLanServerSettingsScreen extends GuiScreen {
         super.drawScreen(mouseX, mouseY, partialTicks);
     }
 
-    private String getAllowCommandsText() {
-        return I18n.format(ForgeLanSessionState.isAllowCommandsEnabled() ? "safra.p2p.allow_commands.on" : "safra.p2p.allow_commands.off");
+    private String getGrantHostOperatorText() {
+        return I18n.format(ForgeLanSessionState.isGrantHostOperatorEnabled()
+            ? "safra.p2p.grant_host_operator.on" : "safra.p2p.grant_host_operator.off");
     }
 
     private String getFixedCodeText() {

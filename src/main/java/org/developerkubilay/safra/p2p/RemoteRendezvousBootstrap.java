@@ -19,10 +19,6 @@ public final class RemoteRendezvousBootstrap {
     private RemoteRendezvousBootstrap() {
     }
 
-    public static void initialize() {
-        initializeDedicated();
-    }
-
     public static void initializeDedicated() {
         if (P2pConstants.hasExplicitRendezvousUrlOverride()) {
             return;
