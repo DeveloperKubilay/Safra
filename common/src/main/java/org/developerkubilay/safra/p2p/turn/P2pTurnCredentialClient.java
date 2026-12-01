@@ -39,6 +39,7 @@ public final class P2pTurnCredentialClient {
         URI uri = turnCredentialsUri(role, turnOnly);
         Request.Builder builder = new Request.Builder()
             .url(uri.toString())
+            .header("User-Agent", SafraBuildInfo.userAgent())
             .get();
         String token = P2pConstants.rendezvousToken();
         if (token != null && !token.trim().isEmpty()) {

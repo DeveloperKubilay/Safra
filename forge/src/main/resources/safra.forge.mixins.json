@@ -12,6 +12,7 @@
     "ShareCodeClickMixin",
     "IntegratedServerMixin",
     "JoinMultiplayerScreenMixin",
+    "ConnectingScreenMixin",
     "ServerStatusPingerMixin",
     "ShareToLanScreenMixin"
   ],

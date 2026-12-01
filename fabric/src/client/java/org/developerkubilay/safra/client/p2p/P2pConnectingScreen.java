@@ -4,16 +4,28 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.text.TranslatableText;
+import org.developerkubilay.safra.p2p.P2pClientProxy;
 
 public final class P2pConnectingScreen extends Screen {
     private final Screen parent;
     private final Runnable cancelAction;
     private boolean canceled;
+    private String statusTranslationKey = "safra.p2p.prepare_message";
 
     public P2pConnectingScreen(Screen parent, Runnable cancelAction) {
         super(new TranslatableText("connect.connecting"));
         this.parent = parent;
         this.cancelAction = cancelAction;
+        P2pClientProxy.beginConnectAttempt();
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        String stageKey = P2pClientProxy.currentConnectingStageTranslationKey();
+        if (stageKey != null) {
+            this.statusTranslationKey = stageKey;
+        }
     }
 
     @Override
@@ -26,7 +38,7 @@ public final class P2pConnectingScreen extends Screen {
     public void render(int mouseX, int mouseY, float delta) {
         renderBackground();
         drawCenteredString(font, new TranslatableText("connect.connecting").getString(), width / 2, height / 2 - 25, 0xFFFFFF);
-        drawCenteredString(font, new TranslatableText("safra.p2p.prepare_message").getString(), width / 2, height / 2 - 5, 0xFFFFFF);
+        drawCenteredString(font, new TranslatableText(statusTranslationKey).getString(), width / 2, height / 2 - 5, 0xFFFFFF);
         super.render(mouseX, mouseY, delta);
     }
 
@@ -45,6 +57,7 @@ public final class P2pConnectingScreen extends Screen {
             return;
         }
         canceled = true;
+        P2pClientProxy.clearConnectAttempt();
         cancelAction.run();
         MinecraftClient.getInstance().openScreen(parent);
     }

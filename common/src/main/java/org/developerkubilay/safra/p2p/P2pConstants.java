@@ -24,7 +24,7 @@ public final class P2pConstants {
     public static final int DIRECT_TRANSPORT_SO_TIMEOUT_MS = 50;
     static final long MAINTENANCE_TICK_MS = 25L;
     static final long OPEN_RESEND_MS = 500L;
-    static final long DIRECT_OPEN_FALLBACK_MS = 8_000L;
+    static final long DIRECT_OPEN_FALLBACK_MS = 7_000L;
     static final long OPEN_TIMEOUT_MS = 20_000L;
     static final int STUN_DISCOVERY_ATTEMPTS = 3;
     static final int STUN_INITIAL_RETRY_MS = 500;
@@ -62,8 +62,9 @@ public final class P2pConstants {
     static final long RENDEZVOUS_RECONNECT_SLOW_DELAY_MS = 30_000L;
     static final long VOICE_HOST_WAIT_MS = 5_000L;
     public static final int TURN_REQUEST_TIMEOUT_MS = 8_000;
-    public static final int TURN_UDP_REQUEST_TIMEOUT_MS = 5_000;
+    public static final int TURN_UDP_REQUEST_TIMEOUT_MS = 2_500;
     public static final int TURN_UDP_ATTEMPTS = 2;
+    public static final long TURN_UDP_STAGGER_DELAY_MS = 1_000L;
     public static final int TURN_RETRANSMIT_FIRST_MS = 500;
     public static final int TURN_DEFAULT_CREDENTIAL_TTL_SECONDS = 10 * 60;
     static final int TURN_DEFAULT_ALLOCATION_LIFETIME_SECONDS = 10 * 60;
@@ -71,6 +72,12 @@ public final class P2pConstants {
     public static final int TURN_REFRESH_SAFETY_MARGIN_SECONDS = 60;
     public static final int TURN_PERMISSION_REFRESH_MARGIN_SECONDS = 45;
     static final int RELIABLE_TUNNEL_FLUSH_THRESHOLD_BYTES = 32 * 1024;
+    static final int LOCAL_TCP_RECEIVE_BUFFER_BYTES = 256 * 1024;
+    static final int LOCAL_TCP_SEND_BUFFER_BYTES = 512 * 1024;
+    public static final long RENDEZVOUS_REQUEST_TIMEOUT_MS = 8_000L;
+    static final long[] PUNCH_DELAYS_MS = {0L, 100L, 250L, 500L, 1_000L, 1_500L, 2_500L, 4_000L, 6_000L};
+    static final long DIRECT_TO_RELAY_OPEN_TIMEOUT_MS = 4_000L;
+    static final long RELAY_OPEN_TIMEOUT_MS = 10_000L;
     static final String ADDRESS_SCHEME = "p2p://";
     private static final String DIAGNOSTICS_INTERVAL_PROPERTY = "safra.p2p.diagnosticsIntervalMs";
     private static final String DIAGNOSTICS_TICK_DRIFT_WARN_PROPERTY = "safra.p2p.diagnosticsTickDriftWarnMs";

@@ -10,6 +10,7 @@ import net.minecraft.util.text.TranslationTextComponent;
 import org.developerkubilay.safra.client.p2p.P2pConnectingScreen;
 import org.developerkubilay.safra.client.p2p.P2pErrorComponents;
 import org.developerkubilay.safra.client.p2p.P2pManager;
+import org.developerkubilay.safra.p2p.P2pClientProxy;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -27,7 +28,7 @@ abstract class JoinMultiplayerScreenMixin {
         }
         Minecraft client = Minecraft.getInstance();
         Screen parent = (Screen) (Object) this;
-        P2pConnectingScreen progressScreen = new P2pConnectingScreen(parent);
+        P2pConnectingScreen progressScreen = new P2pConnectingScreen(parent, () -> P2pManager.getInstance().cancelPendingRewrite());
         client.displayGuiScreen(progressScreen);
         P2pManager.getInstance().createRewriteAsync(serverData).whenComplete((rewriteResult, throwable) ->
             client.execute(() -> {
@@ -35,6 +36,7 @@ abstract class JoinMultiplayerScreenMixin {
                     return;
                 }
                 if (throwable != null) {
+                    P2pClientProxy.clearConnectAttempt();
                     Throwable cause = throwable instanceof CompletionException && throwable.getCause() != null ? throwable.getCause() : throwable;
                     if (!(cause instanceof CancellationException)) {
                         client.displayGuiScreen(new DisconnectedScreen(parent, new TranslationTextComponent("connect.failed").getString(),

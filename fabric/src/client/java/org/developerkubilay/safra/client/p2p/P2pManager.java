@@ -46,6 +46,10 @@ public final class P2pManager {
         return INSTANCE;
     }
 
+    public void warmUpHost() {
+        P2pHostSupport.warmUp();
+    }
+
     public synchronized CompletableFuture<P2pShareCode> startHostingAsync(int tcpPort) {
         return startHostingAsync(tcpPort, null, null);
     }
@@ -60,6 +64,7 @@ public final class P2pManager {
 
     public synchronized CompletableFuture<P2pShareCode> startHostingAsync(int tcpPort, String fixedCode, String worldCode, Runnable relayReadyHandler) {
         stopHosting();
+        P2pHostSupport.warmUp();
 
         String rendezvousCode = P2pConstants.useApi30Rendezvous()
             ? P2pHostSupport.resolvePreferredRendezvousCode(fixedCode)
@@ -146,8 +151,9 @@ public final class P2pManager {
 
     public CompletableFuture<RewriteResult> createRewriteAsync(ServerInfo originalServerInfo) {
         Objects.requireNonNull(originalServerInfo, "originalServerInfo");
-        ServerInfo snapshot = new ServerInfo(originalServerInfo.name, originalServerInfo.address, originalServerInfo.isLocal());
+        ServerInfo snapshot = new ServerInfo(originalServerInfo.name, originalServerInfo.address, true);
         snapshot.copyFrom(originalServerInfo);
+        safra$setLocal(snapshot, true);
 
         long generation;
         synchronized (this) {
@@ -164,7 +170,11 @@ public final class P2pManager {
         }, BACKGROUND_EXECUTOR);
 
         synchronized (this) {
-            rewriteFuture = future;
+            if (rewriteGeneration != generation) {
+                future.cancel(false);
+            } else if (!future.isDone()) {
+                rewriteFuture = future;
+            }
         }
         return future;
     }
@@ -226,8 +236,9 @@ public final class P2pManager {
             pendingDirectShareFailureContext = !shareCode.isRendezvous();
         }
         String localAddress = P2pConstants.LOCAL_PROXY_HOST + ":" + localPort;
-        ServerInfo rewritten = new ServerInfo(originalServerInfo.name, localAddress, originalServerInfo.isLocal());
+        ServerInfo rewritten = new ServerInfo(originalServerInfo.name, localAddress, true);
         rewritten.copyFrom(originalServerInfo);
+        safra$setLocal(rewritten, true);
         rewritten.address = localAddress;
         String worldCode = proxy.worldCode();
         rewritten.name = (worldCode != null && !worldCode.trim().isEmpty()) ? worldCode : shareCode.toDisplayCode();
@@ -335,6 +346,33 @@ public final class P2pManager {
         if (activeClientProxy != null) {
             activeClientProxy.close();
             activeClientProxy = null;
+        }
+    }
+
+    private static void safra$setLocal(ServerInfo target, boolean local) {
+        if (target == null) {
+            return;
+        }
+        for (String fieldName : new String[]{"local", "lan", "field_3763", "f_105417_"}) {
+            try {
+                java.lang.reflect.Field field = ServerInfo.class.getDeclaredField(fieldName);
+                field.setAccessible(true);
+                field.setBoolean(target, local);
+                return;
+            } catch (ReflectiveOperationException ignored) {
+            }
+        }
+        for (java.lang.reflect.Field field : ServerInfo.class.getDeclaredFields()) {
+            if (field.getType() == boolean.class && !java.lang.reflect.Modifier.isStatic(field.getModifiers())) {
+                try {
+                    field.setAccessible(true);
+                    field.setBoolean(target, local);
+                    if (target.isLocal() == local) {
+                        return;
+                    }
+                } catch (Exception ignored) {
+                }
+            }
         }
     }
 

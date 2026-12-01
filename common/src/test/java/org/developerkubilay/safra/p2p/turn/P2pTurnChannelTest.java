@@ -168,7 +168,7 @@ class P2pTurnChannelTest {
             });
             try {
                 send.get(500, TimeUnit.MILLISECONDS);
-                assertEquals(0x4001, Short.toUnsignedInt(ByteBuffer.wrap(fixture.read()).getShort()));
+                assertEquals(0x4001, ByteBuffer.wrap(fixture.read()).getShort() & 0xFFFF);
             } finally {
                 fixture.write(response(message, P2pTurnProtocol.TURN_CHANNEL_BIND_RESPONSE));
             }

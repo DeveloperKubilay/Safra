@@ -45,8 +45,9 @@ abstract class DirectConnectServerScreenMixin extends Screen {
         addressField.setMaxStringLength(200);
         String currentAddress = addressField.getText();
         boolean storedAddress = P2pManager.isP2pStoredAddress(currentAddress);
+        boolean likelyP2pAddress = P2pManager.isLikelyP2pAddress(currentAddress);
         if (!this.safra$p2pInitialized) {
-            this.safra$p2pEnabled = storedAddress || SafraClientConfig.get().isDirectConnectP2pEnabled();
+            this.safra$p2pEnabled = likelyP2pAddress || SafraClientConfig.get().isDirectConnectP2pEnabled();
         } else if (storedAddress) {
             this.safra$p2pEnabled = true;
         }
@@ -90,6 +91,11 @@ abstract class DirectConnectServerScreenMixin extends Screen {
 
     @Inject(method = {"func_195167_h", "saveAndClose"}, at = @At("HEAD"), remap = false)
     private void safra$storeP2pAddress(CallbackInfo ci) {
+        this.safra$persistStoredAddress();
+    }
+
+    @Inject(method = {"removed"}, at = @At("HEAD"), remap = false)
+    private void safra$storeLastP2pAddress(CallbackInfo ci) {
         this.safra$persistStoredAddress();
     }
 

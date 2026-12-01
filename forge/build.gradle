@@ -103,7 +103,8 @@ processResources {
     inputs.property 'forge_version', project.forge_version
     inputs.property 'forge_version_range', project.forge_version_range
     inputs.property 'loader_name', 'forge'
-    inputs.property 'test_mode', rootProject.ext.devBuildTestMode(project)
+    inputs.property 'test_mode', rootProject.ext.buildTestMode
+    inputs.property 'diagnostics', rootProject.ext.buildDiagnostics
     inputs.property 'mod_id', project.mod_id
     inputs.property 'mod_name', project.mod_name
     inputs.property 'mod_license', project.mod_license
@@ -131,7 +132,8 @@ processResources {
             minecraft_version: project.minecraft_version,
             loader_name: 'forge',
             loader_version: project.forge_version,
-            test_mode: rootProject.ext.devBuildTestMode(project)
+            test_mode: rootProject.ext.buildTestMode,
+            diagnostics: rootProject.ext.buildDiagnostics
         )
     }
 }

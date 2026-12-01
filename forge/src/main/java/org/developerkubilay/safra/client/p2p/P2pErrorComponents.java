@@ -27,7 +27,7 @@ public final class P2pErrorComponents {
     }
 
     public static ITextComponent disconnectFailure(ITextComponent details) {
-        if (details == null || details.getString().startsWith("Safra Error: ")) {
+        if (details != null && details.getString().startsWith("Safra Error:")) {
             return details;
         }
         P2pManager.ClientFailureContext context = P2pManager.getInstance().consumeClientFailureContext();
@@ -37,7 +37,7 @@ public final class P2pErrorComponents {
         if (context.kind() != P2pErrorKind.OTHER) {
             return safraError(new TranslationTextComponent(context.kind().translationKey()));
         }
-        P2pErrorKind kind = P2pErrorKind.classify(details.getString());
+        P2pErrorKind kind = details == null ? P2pErrorKind.OTHER : P2pErrorKind.classify(details.getString());
         if (kind != P2pErrorKind.OTHER) {
             return safraError(new TranslationTextComponent(kind.translationKey()));
         }
