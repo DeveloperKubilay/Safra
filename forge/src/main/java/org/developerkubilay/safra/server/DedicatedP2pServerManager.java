@@ -53,6 +53,7 @@ public final class DedicatedP2pServerManager {
         if (hostService == null) {
             return;
         }
+        LOGGER.info("Safra P2P dedicated server host stopping");
         hostService.close();
         hostService = null;
     }

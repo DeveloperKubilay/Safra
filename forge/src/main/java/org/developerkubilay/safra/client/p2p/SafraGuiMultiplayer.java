@@ -1,26 +1,31 @@
 package org.developerkubilay.safra.client.p2p;
 
 import net.minecraft.client.gui.GuiButton;
+import net.minecraft.client.gui.GuiDisconnected;
+import net.minecraft.client.gui.GuiListExtended;
 import net.minecraft.client.gui.GuiMultiplayer;
 import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.client.gui.ServerListEntryNormal;
+import net.minecraft.client.gui.ServerSelectionList;
 import net.minecraft.client.multiplayer.GuiConnecting;
 import net.minecraft.client.multiplayer.ServerData;
-import net.minecraftforge.fml.client.FMLClientHandler;
+import org.developerkubilay.safra.p2p.P2pClientProxy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletionException;
 
 public class SafraGuiMultiplayer extends GuiMultiplayer {
-    private static final Field SELECTED_SERVER_FIELD;
-
-    static {
-        try {
-            SELECTED_SERVER_FIELD = GuiMultiplayer.class.getDeclaredField("selectedServer");
-            SELECTED_SERVER_FIELD.setAccessible(true);
-        } catch (Exception exception) {
-            throw new RuntimeException("Could not access selectedServer field", exception);
-        }
-    }
+    private static final Logger LOGGER = LoggerFactory.getLogger(SafraGuiMultiplayer.class);
+    private static final Field SERVER_LIST_SELECTOR_FIELD = findField(GuiMultiplayer.class, "serverListSelector", "field_146803_h");
+    private static final Field SELECTED_SERVER_FIELD = findField(GuiMultiplayer.class, "selectedServer", "field_146811_z");
+    private static final Method GET_SELECTED_METHOD = findMethod(ServerSelectionList.class, "getSelected", "func_148193_k");
+    private static final Method GET_LIST_ENTRY_METHOD = findMethod(GuiListExtended.class, "getListEntry", "func_148180_b", int.class);
+    private static final Method GET_SERVER_DATA_METHOD = findMethod(ServerListEntryNormal.class, "getServerData", "func_148296_a");
 
     public SafraGuiMultiplayer(GuiScreen parentScreen) {
         super(parentScreen);
@@ -48,27 +53,85 @@ public class SafraGuiMultiplayer extends GuiMultiplayer {
 
     private boolean connectSelectedP2p() {
         ServerData selected = getSelectedServer();
-        if (selected == null || !P2pManager.isP2pStoredAddress(selected.serverIP)) {
+        if (selected == null || !P2pManager.isLikelyP2pAddress(selected.serverIP)) {
             return false;
         }
 
         ServerData snapshot = new ServerData(selected.serverName, selected.serverIP, selected.isOnLAN());
         snapshot.copyFrom(selected);
-        try {
-            P2pManager.RewriteResult rewriteResult = P2pManager.getInstance().createRewrite(snapshot);
-            this.mc.displayGuiScreen(new GuiConnecting(this, this.mc, rewriteResult.serverInfo()));
-            return true;
-        } catch (IOException exception) {
-            this.mc.displayGuiScreen(new net.minecraft.client.gui.GuiDisconnected(this, "connect.failed", new net.minecraft.util.text.TextComponentString(exception.getMessage())));
-            return true;
-        }
+
+        P2pConnectingScreen progressScreen = new P2pConnectingScreen(this, () -> P2pManager.getInstance().cancelPendingRewrite());
+        this.mc.displayGuiScreen(progressScreen);
+        P2pManager.getInstance().createRewriteAsync(snapshot).whenComplete((rewriteResult, throwable) ->
+            this.mc.addScheduledTask(() -> {
+                if (this.mc == null || this.mc.currentScreen != progressScreen) {
+                    return;
+                }
+                if (throwable != null) {
+                    P2pClientProxy.clearConnectAttempt();
+                    Throwable cause = throwable instanceof CompletionException && throwable.getCause() != null
+                        ? throwable.getCause()
+                        : throwable;
+                    if (!(cause instanceof CancellationException)) {
+                        this.mc.displayGuiScreen(new GuiDisconnected(this, "connect.failed", P2pErrorComponents.preparationFailure(cause)));
+                    }
+                    return;
+                }
+                this.mc.displayGuiScreen(new GuiConnecting(this, this.mc, rewriteResult.serverInfo()));
+            })
+        );
+        return true;
     }
 
     private ServerData getSelectedServer() {
         try {
-            return (ServerData) SELECTED_SERVER_FIELD.get(this);
-        } catch (IllegalAccessException exception) {
-            return null;
+            if (SERVER_LIST_SELECTOR_FIELD != null && GET_SELECTED_METHOD != null && GET_LIST_ENTRY_METHOD != null) {
+                Object selector = SERVER_LIST_SELECTOR_FIELD.get(this);
+                if (selector != null) {
+                    int selectedIndex = (Integer) GET_SELECTED_METHOD.invoke(selector);
+                    if (selectedIndex < 0) {
+                        return null;
+                    }
+                    Object entry = GET_LIST_ENTRY_METHOD.invoke(selector, selectedIndex);
+                    if (entry instanceof ServerListEntryNormal) {
+                        if (GET_SERVER_DATA_METHOD != null) {
+                            return (ServerData) GET_SERVER_DATA_METHOD.invoke(entry);
+                        }
+                        return ((ServerListEntryNormal) entry).getServerData();
+                    }
+                    return null;
+                }
+            }
+            if (SELECTED_SERVER_FIELD != null) {
+                return (ServerData) SELECTED_SERVER_FIELD.get(this);
+            }
+        } catch (ReflectiveOperationException exception) {
+            LOGGER.warn("Could not read selected server in multiplayer screen", exception);
         }
+        return null;
+    }
+
+    private static Field findField(Class<?> owner, String... names) {
+        for (String name : names) {
+            try {
+                Field field = owner.getDeclaredField(name);
+                field.setAccessible(true);
+                return field;
+            } catch (NoSuchFieldException ignored) {
+            }
+        }
+        return null;
+    }
+
+    private static Method findMethod(Class<?> owner, String nameA, String nameB, Class<?>... parameterTypes) {
+        for (String name : new String[]{nameA, nameB}) {
+            try {
+                Method method = owner.getDeclaredMethod(name, parameterTypes);
+                method.setAccessible(true);
+                return method;
+            } catch (NoSuchMethodException ignored) {
+            }
+        }
+        return null;
     }
 }

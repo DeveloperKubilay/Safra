@@ -28,17 +28,24 @@ public final class P2pHostService implements AutoCloseable {
     private final int token;
     private final InetAddress targetAddress;
     private final String preferredRendezvousCode;
+    private final String worldCode;
     private final boolean allowRelayFallback;
     private final Runnable relayReadyHandler;
 
     private P2pDatagramTransport transport;
     private volatile P2pDatagramTransport relayFallbackTransport;
     private final Map<String, P2pStunClient.DiscoveredEndpoint> discoveredEndpoints = new ConcurrentHashMap<>();
+    private final java.util.Set<Integer> acceptedTunnelTokens = java.util.Collections.newSetFromMap(new ConcurrentHashMap<Integer, Boolean>());
+    private final java.util.Set<Integer> unknownTokensSeen = java.util.Collections.newSetFromMap(new ConcurrentHashMap<Integer, Boolean>());
+    private final ReliableTunnelConnection.PacketSender primaryPacketSender =
+        (outgoingPacket, outgoingRemoteAddress) -> sendPacket(transport, outgoingPacket, outgoingRemoteAddress);
+    private final ReliableTunnelConnection.PacketSender relayPacketSender =
+        (outgoingPacket, outgoingRemoteAddress) -> sendPacket(relayFallbackTransport, outgoingPacket, outgoingRemoteAddress);
     private SafraRendezvousClient.HostSession rendezvousSession;
     private volatile boolean primaryTransportRelay;
     private boolean relayReadyNotified;
+    private boolean relayPublished;
     private volatile boolean closed;
-    private final java.util.Set<Integer> unknownTokensSeen = java.util.Collections.newSetFromMap(new ConcurrentHashMap<Integer, Boolean>());
 
     public P2pHostService(int tcpPort, int token) {
         this(tcpPort, token, P2pSockets.loopbackAddress(), null, true);
@@ -53,7 +60,11 @@ public final class P2pHostService implements AutoCloseable {
     }
 
     public P2pHostService(int tcpPort, int token, String preferredRendezvousCode, Runnable relayReadyHandler) {
-        this(tcpPort, token, P2pSockets.loopbackAddress(), preferredRendezvousCode, true, relayReadyHandler);
+        this(tcpPort, token, P2pSockets.loopbackAddress(), preferredRendezvousCode, null, true, relayReadyHandler);
+    }
+
+    public P2pHostService(int tcpPort, int token, String preferredRendezvousCode, String worldCode, Runnable relayReadyHandler) {
+        this(tcpPort, token, P2pSockets.loopbackAddress(), preferredRendezvousCode, worldCode, true, relayReadyHandler);
     }
 
     public P2pHostService(int tcpPort, int token, InetAddress targetAddress, String preferredRendezvousCode) {
@@ -67,10 +78,16 @@ public final class P2pHostService implements AutoCloseable {
 
     public P2pHostService(int tcpPort, int token, InetAddress targetAddress, String preferredRendezvousCode, boolean allowRelayFallback,
                           Runnable relayReadyHandler) {
+        this(tcpPort, token, targetAddress, preferredRendezvousCode, null, allowRelayFallback, relayReadyHandler);
+    }
+
+    public P2pHostService(int tcpPort, int token, InetAddress targetAddress, String preferredRendezvousCode, String worldCode, boolean allowRelayFallback,
+                          Runnable relayReadyHandler) {
         this.tcpPort = tcpPort;
         this.token = token;
         this.targetAddress = targetAddress;
         this.preferredRendezvousCode = P2pShareCode.normalizeRendezvousCode(preferredRendezvousCode);
+        this.worldCode = worldCode;
         this.allowRelayFallback = allowRelayFallback;
         this.relayReadyHandler = relayReadyHandler == null ? () -> {
         } : relayReadyHandler;
@@ -129,9 +146,10 @@ public final class P2pHostService implements AutoCloseable {
                 tcpPort,
                 token,
                 preferredRendezvousCode,
+                worldCode,
                 binding.publicEndpoints(),
                 voicePublicEndpoints,
-                this::punchRemoteEndpoint,
+                this::announceJoiner,
                 SafraVoiceTransportManager.getInstance()::punchHostVoiceEndpoint,
                 this::ensureRelayAvailable
             );
@@ -147,6 +165,7 @@ public final class P2pHostService implements AutoCloseable {
                 throw exception;
             }
             LOGGER.warn("Safra P2P rendezvous registration failed; falling back to direct UDP share code", exception);
+            acceptedTunnelTokens.add(token);
             return directShareCode;
         }
     }
@@ -179,20 +198,24 @@ public final class P2pHostService implements AutoCloseable {
         LOGGER.debug("Safra P2P host UDP transport closed for local Minecraft TCP port {}", tcpPort);
     }
 
-    private void punchRemoteEndpoint(InetSocketAddress remoteAddress) {
-        punchRemoteEndpoint(transport, remoteAddress);
+    private void announceJoiner(InetSocketAddress remoteAddress, int tunnelToken) {
+        acceptedTunnelTokens.add(tunnelToken);
+        punchRemoteEndpoint(transport, remoteAddress, tunnelToken);
     }
 
-    private void punchRemoteEndpoint(P2pDatagramTransport activeTransport, InetSocketAddress remoteAddress) {
-        if (closed || remoteAddress == null || remoteAddress.isUnresolved()) {
+    private void punchRemoteEndpoint(P2pDatagramTransport activeTransport, InetSocketAddress remoteAddress, int tunnelToken) {
+        if (closed || remoteAddress == null || remoteAddress.isUnresolved() || tunnelToken == 0) {
             return;
         }
 
-        LOGGER.debug("Safra P2P host punching UDP endpoint {}", remoteAddress);
-        long[] delays = {0L, 100L, 250L, 500L, 1_000L, 2_000L, 4_000L, 7_000L};
-        for (long delay : delays) {
+        if (SafraBuildInfo.diagnostics()) {
+            LOGGER.info("Safra P2P host punching UDP endpoint {} for tunnel tag {}", remoteAddress, tunnelToken);
+        } else {
+            LOGGER.debug("Safra P2P host punching UDP endpoint {}", remoteAddress);
+        }
+        for (long delay : P2pConstants.PUNCH_DELAYS_MS) {
             try {
-                scheduler.schedule(() -> sendPacket(activeTransport, P2pPacket.ack(token, 0, 0), remoteAddress), delay, TimeUnit.MILLISECONDS);
+                scheduler.schedule(() -> sendPacket(activeTransport, P2pPacket.ack(tunnelToken, 0, 0), remoteAddress), delay, TimeUnit.MILLISECONDS);
             } catch (RuntimeException exception) {
                 if (!closed) {
                     LOGGER.debug("Could not schedule UDP punch packet: {}", exception.toString());
@@ -261,7 +284,7 @@ public final class P2pHostService implements AutoCloseable {
                 continue;
             }
 
-            if (packet.token() != token) {
+            if (!acceptedTunnelTokens.contains(packet.token())) {
                 if (SafraBuildInfo.diagnostics() && unknownTokensSeen.add(packet.token())) {
                     LOGGER.info("Safra P2P host dropped a packet from {} with unknown tunnel tag {}",
                         datagramPacket.getSocketAddress(), packet.token());
@@ -270,17 +293,20 @@ public final class P2pHostService implements AutoCloseable {
             }
 
             InetSocketAddress remoteAddress = new InetSocketAddress(datagramPacket.getAddress(), datagramPacket.getPort());
+            if (packet.connectionId() == 0 && packet.type() == P2pPacket.Type.ACK && packet.acknowledgement() == 0) {
+                sendPacket(activeTransport, P2pPacket.ack(packet.token(), 0, 1), remoteAddress);
+                continue;
+            }
             if (packet.type() == P2pPacket.Type.OPEN) {
                 handleOpen(packet, remoteAddress, activeTransport);
                 continue;
             }
 
             ReliableTunnelConnection connection = connections.get(packet.connectionId());
-            if (connection != null) {
-                if (activeTransport == relayFallbackTransport) {
-                    connection.updateRoute(remoteAddress,
-                        (outgoingPacket, outgoingRemoteAddress) -> sendPacket(activeTransport, outgoingPacket, outgoingRemoteAddress));
-                }
+            if (connection != null && connection.token() == packet.token()) {
+                ReliableTunnelConnection.PacketSender sender = activeTransport == relayFallbackTransport
+                    ? relayPacketSender : primaryPacketSender;
+                connection.updateRoute(remoteAddress, sender);
                 connection.handlePacket(packet);
             }
         }
@@ -296,10 +322,14 @@ public final class P2pHostService implements AutoCloseable {
     }
 
     private void handleOpen(P2pPacket packet, InetSocketAddress remoteAddress, P2pDatagramTransport activeTransport) {
+        ReliableTunnelConnection.PacketSender sender = activeTransport == relayFallbackTransport
+            ? relayPacketSender : primaryPacketSender;
         ReliableTunnelConnection existing = connections.get(packet.connectionId());
         if (existing != null) {
-            existing.updateRoute(remoteAddress,
-                (outgoingPacket, outgoingRemoteAddress) -> sendPacket(activeTransport, outgoingPacket, outgoingRemoteAddress));
+            if (existing.token() != packet.token()) {
+                return;
+            }
+            existing.updateRoute(remoteAddress, sender);
             existing.sendOpenAck();
             return;
         }
@@ -310,11 +340,11 @@ public final class P2pHostService implements AutoCloseable {
             ReliableTunnelConnection connection = new ReliableTunnelConnection(
                 LOGGER,
                 "host",
-                token,
+                packet.token(),
                 packet.connectionId(),
                 remoteAddress,
                 tcpSocket,
-                (outgoingPacket, outgoingRemoteAddress) -> sendPacket(activeTransport, outgoingPacket, outgoingRemoteAddress),
+                sender,
                 connections::remove,
                 scheduler,
                 false,
@@ -323,9 +353,10 @@ public final class P2pHostService implements AutoCloseable {
             ReliableTunnelConnection raced = connections.putIfAbsent(packet.connectionId(), connection);
             if (raced != null) {
                 tcpSocket.close();
-                raced.updateRoute(remoteAddress,
-                    (outgoingPacket, outgoingRemoteAddress) -> sendPacket(activeTransport, outgoingPacket, outgoingRemoteAddress));
-                raced.sendOpenAck();
+                if (raced.token() == packet.token()) {
+                    raced.updateRoute(remoteAddress, sender);
+                    raced.sendOpenAck();
+                }
                 return;
             }
 
@@ -334,7 +365,7 @@ public final class P2pHostService implements AutoCloseable {
             LOGGER.debug("Safra P2P host tunnel {} connected to local Minecraft TCP {}:{}", packet.connectionId(), targetAddress.getHostAddress(), tcpPort);
         } catch (IOException exception) {
             LOGGER.warn("Safra P2P host could not open local Minecraft TCP tunnel {}: {}", packet.connectionId(), exception.toString());
-            sendPacket(P2pPacket.close(token, packet.connectionId()), remoteAddress);
+            sendPacket(P2pPacket.close(packet.token(), packet.connectionId()), remoteAddress);
         }
     }
 
@@ -355,7 +386,10 @@ public final class P2pHostService implements AutoCloseable {
         sendPacket(transport, packet, remoteAddress);
     }
 
-    private synchronized void ensureRelayAvailable(InetSocketAddress joinerRelayAddress) {
+    private synchronized void ensureRelayAvailable(InetSocketAddress joinerRelayAddress, int tunnelToken) {
+        if (tunnelToken != 0) {
+            acceptedTunnelTokens.add(tunnelToken);
+        }
         if (closed || primaryTransportRelay || !allowRelayFallback || P2pConstants.neverUseRelayServer()) {
             return;
         }
@@ -364,7 +398,7 @@ public final class P2pHostService implements AutoCloseable {
             publishRelayReady();
             notifyRelayReady();
             if (joinerRelayAddress != null) {
-                punchRemoteEndpoint(relayFallbackTransport, joinerRelayAddress);
+                punchRemoteEndpoint(relayFallbackTransport, joinerRelayAddress, tunnelToken);
             }
             return;
         }
@@ -379,12 +413,12 @@ public final class P2pHostService implements AutoCloseable {
             publishRelayReady(relayBinding.publicEndpoints());
             notifyRelayReady();
             if (SafraBuildInfo.diagnostics()) {
-                LOGGER.info("Safra host TURN fallback ready: {}", preferredEndpoint(relayBinding.publicEndpoints()));
+                LOGGER.info("Safra host TURN fallback ready: {}", P2pSockets.preferredEndpoint(relayBinding.publicEndpoints()));
             } else {
                 LOGGER.info("Safra host TURN fallback ready");
             }
             if (joinerRelayAddress != null) {
-                punchRemoteEndpoint(relayFallbackTransport, joinerRelayAddress);
+                punchRemoteEndpoint(relayFallbackTransport, joinerRelayAddress, tunnelToken);
             }
         } catch (IOException exception) {
             LOGGER.warn("Safra P2P host relay provisioning failed", exception);
@@ -404,12 +438,13 @@ public final class P2pHostService implements AutoCloseable {
     }
 
     private void publishRelayReady(Collection<InetSocketAddress> publicEndpoints) {
-        if (rendezvousSession == null || publicEndpoints == null || publicEndpoints.isEmpty()) {
+        if (relayPublished || rendezvousSession == null || publicEndpoints == null || publicEndpoints.isEmpty()) {
             return;
         }
 
         try {
             rendezvousSession.publishRelay(publicEndpoints, "auto");
+            relayPublished = true;
         } catch (IOException exception) {
             LOGGER.warn("Safra P2P host relay publish failed", exception);
         }

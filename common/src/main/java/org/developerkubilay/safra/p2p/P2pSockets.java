@@ -42,9 +42,20 @@ public final class P2pSockets {
     }
 
     static void tune(Socket socket) {
+        tuneClient(socket);
+    }
+
+    static void tuneClient(Socket socket) {
         trySet(() -> socket.setTcpNoDelay(true));
         trySet(() -> socket.setKeepAlive(true));
-        trySet(() -> socket.setReceiveBufferSize(P2pConstants.TCP_BUFFER_SIZE));
+        trySet(() -> socket.setReceiveBufferSize(P2pConstants.LOCAL_TCP_RECEIVE_BUFFER_BYTES));
+        trySet(() -> socket.setSendBufferSize(P2pConstants.LOCAL_TCP_SEND_BUFFER_BYTES));
+    }
+
+    static void tuneHost(Socket socket) {
+        trySet(() -> socket.setTcpNoDelay(true));
+        trySet(() -> socket.setKeepAlive(true));
+        trySet(() -> socket.setReceiveBufferSize(P2pConstants.LOCAL_TCP_RECEIVE_BUFFER_BYTES));
         trySet(() -> socket.setSendBufferSize(P2pConstants.TCP_BUFFER_SIZE));
     }
 
@@ -62,6 +73,26 @@ public final class P2pSockets {
         }
 
         return address.getAddress() instanceof Inet4Address ? "ipv4" : "ipv6";
+    }
+
+    static InetSocketAddress preferredEndpoint(java.util.Collection<InetSocketAddress> endpoints) {
+        if (endpoints == null) {
+            return null;
+        }
+
+        InetSocketAddress fallback = null;
+        for (InetSocketAddress endpoint : endpoints) {
+            if (endpoint == null || endpoint.getAddress() == null) {
+                continue;
+            }
+            if ("ipv4".equals(addressFamily(endpoint))) {
+                return endpoint;
+            }
+            if (fallback == null) {
+                fallback = endpoint;
+            }
+        }
+        return fallback;
     }
 
     private static void tune(DatagramSocket socket) {

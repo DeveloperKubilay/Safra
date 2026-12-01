@@ -1,4 +1,5 @@
 import groovy.json.JsonSlurper
+import java.util.Locale
 
 buildscript {
     repositories {
@@ -17,6 +18,40 @@ apply plugin: 'net.minecraftforge.gradle.forge'
 group = project.maven_group
 version = "${project.minecraft_version}-${project.mod_version}"
 archivesBaseName = project.archives_base_name
+
+ext.devBooleanProperty = { String name ->
+    def value = gradle.startParameter.projectProperties[name]
+    return value != null && Boolean.parseBoolean(value)
+}
+
+ext.buildTestMode = {
+    def normalize = { Object raw ->
+        def value = raw == null ? '' : raw.toString().trim()
+        if (value.isEmpty()) {
+            return 'off'
+        }
+
+        def normalized = value.toLowerCase(Locale.ROOT)
+        if (normalized == 'off' || normalized == 'directthenturn' || normalized == 'hostfailsafe') {
+            return normalized
+        }
+
+        throw new GradleException("Unsupported build test mode '${value}'. Supported values: off, directThenTurn, hostFailSafe")
+    }
+
+    def explicitMode = gradle.startParameter.projectProperties['build_mode']
+        ?: findProperty('build_mode')
+    if (explicitMode != null) {
+        return normalize(explicitMode)
+    }
+
+    if (ext.devBooleanProperty('forceDirectThenTurn')) {
+        return 'directthenturn'
+    }
+
+    return 'off'
+}.call()
+ext.buildDiagnostics = ext.devBooleanProperty('diagnostics')
 
 sourceCompatibility = targetCompatibility = '1.8'
 
@@ -112,6 +147,8 @@ processResources {
     inputs.property 'mod_version', project.mod_version
     inputs.property 'mod_description', project.mod_description
     inputs.property 'minecraft_version', project.minecraft_version
+    inputs.property 'test_mode', project.ext.buildTestMode
+    inputs.property 'diagnostics', project.ext.buildDiagnostics
 
     from(generatedLegacyLangDir)
 
@@ -145,7 +182,9 @@ processResources {
             mod_version: project.mod_version,
             minecraft_version: project.minecraft_version,
             loader_name: 'forge',
-            loader_version: project.forge_version
+            loader_version: project.forge_version,
+            test_mode: project.ext.buildTestMode,
+            diagnostics: project.ext.buildDiagnostics
         )
     }
 }

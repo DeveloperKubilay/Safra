@@ -46,6 +46,10 @@ public final class P2pManager {
         return INSTANCE;
     }
 
+    public void warmUpHost() {
+        P2pHostSupport.warmUp();
+    }
+
     public synchronized CompletableFuture<P2pShareCode> startHostingAsync(int tcpPort) {
         return startHostingAsync(tcpPort, null, null);
     }
@@ -55,7 +59,12 @@ public final class P2pManager {
     }
 
     public synchronized CompletableFuture<P2pShareCode> startHostingAsync(int tcpPort, String fixedCode, Runnable relayReadyHandler) {
+        return startHostingAsync(tcpPort, fixedCode, null, relayReadyHandler);
+    }
+
+    public synchronized CompletableFuture<P2pShareCode> startHostingAsync(int tcpPort, String fixedCode, String worldCode, Runnable relayReadyHandler) {
         stopHosting();
+        P2pHostSupport.warmUp();
 
         String rendezvousCode = P2pConstants.useApi30Rendezvous()
             ? P2pHostSupport.resolvePreferredRendezvousCode(fixedCode)
@@ -63,7 +72,7 @@ public final class P2pManager {
         int token = P2pConstants.useApi30Rendezvous()
             ? P2pHostSupport.createRendezvousShareToken(rendezvousCode)
             : P2pHostSupport.createShareToken();
-        P2pHostService service = new P2pHostService(tcpPort, token, rendezvousCode, relayReadyHandler);
+        P2pHostService service = new P2pHostService(tcpPort, token, rendezvousCode, worldCode, relayReadyHandler);
         long generation = ++hostStartGeneration;
         startingHostService = service;
 
@@ -104,6 +113,7 @@ public final class P2pManager {
     }
 
     public synchronized void stopHosting() {
+        SafraHostPermissions.reset();
         hostStartGeneration++;
         P2pHostService starting = startingHostService;
         startingHostService = null;
@@ -123,6 +133,14 @@ public final class P2pManager {
             hostService.close();
             hostService = null;
         }
+    }
+
+    public synchronized boolean isHosting() {
+        return hostService != null || startingHostService != null;
+    }
+
+    public synchronized long getHostStartGeneration() {
+        return hostStartGeneration;
     }
 
     public synchronized RewriteResult createRewrite(ServerData originalServerInfo) throws IOException {
@@ -151,7 +169,11 @@ public final class P2pManager {
         }, BACKGROUND_EXECUTOR);
 
         synchronized (this) {
-            rewriteFuture = future;
+            if (rewriteGeneration != generation) {
+                future.cancel(false);
+            } else if (!future.isDone()) {
+                rewriteFuture = future;
+            }
         }
         return future;
     }
@@ -213,19 +235,22 @@ public final class P2pManager {
             pendingDirectShareFailureContext = !shareCode.isRendezvous();
         }
         String localAddress = P2pConstants.LOCAL_PROXY_HOST + ":" + localPort;
-        ServerData rewritten = new ServerData(originalServerInfo.serverName, localAddress, originalServerInfo.isOnLAN());
+        ServerData rewritten = new ServerData(originalServerInfo.serverName, localAddress, true);
         rewritten.copyFrom(originalServerInfo);
+        safra$setLan(rewritten, true);
         rewritten.serverIP = localAddress;
-        rewritten.serverName = shareCode.toDisplayCode();
+        String worldCode = proxy.worldCode();
+        rewritten.serverName = worldCode != null && !worldCode.trim().isEmpty() ? worldCode : shareCode.toDisplayCode();
         return new RewriteResult(ServerAddress.fromString(rewritten.serverIP), rewritten);
     }
 
     public synchronized void shutdown() {
         stopHosting();
-        cancelPendingRewriteInternal();
+        cancelPendingRewrite();
         pendingClientFailureContext = false;
         pendingDirectShareFailureContext = false;
         pendingFailureKind = P2pErrorKind.OTHER;
+        SafraHostPermissions.reset();
     }
 
     public void tick(Minecraft client) {
@@ -320,6 +345,33 @@ public final class P2pManager {
         if (activeClientProxy != null) {
             activeClientProxy.close();
             activeClientProxy = null;
+        }
+    }
+
+    private static void safra$setLan(ServerData target, boolean lan) {
+        if (target == null) {
+            return;
+        }
+        for (String fieldName : new String[]{"lanServer", "lan", "field_181042_l"}) {
+            try {
+                java.lang.reflect.Field field = ServerData.class.getDeclaredField(fieldName);
+                field.setAccessible(true);
+                field.setBoolean(target, lan);
+                return;
+            } catch (ReflectiveOperationException ignored) {
+            }
+        }
+        for (java.lang.reflect.Field field : ServerData.class.getDeclaredFields()) {
+            if (field.getType() == boolean.class && !java.lang.reflect.Modifier.isStatic(field.getModifiers())) {
+                try {
+                    field.setAccessible(true);
+                    field.setBoolean(target, lan);
+                    if (target.isOnLAN() == lan) {
+                        return;
+                    }
+                } catch (Exception ignored) {
+                }
+            }
         }
     }
 
