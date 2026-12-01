@@ -1,14 +1,15 @@
 package org.developerkubilay.safra.client.p2p;
 
 import net.minecraft.client.gui.GuiButton;
+import net.minecraft.client.gui.GuiDisconnected;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiTextField;
 import net.minecraft.client.multiplayer.GuiConnecting;
 import net.minecraft.client.multiplayer.ServerAddress;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.resources.I18n;
-import net.minecraft.util.text.TextComponentString;
-import net.minecraft.util.text.TextComponentTranslation;
+import org.developerkubilay.safra.client.config.SafraClientConfig;
+import org.developerkubilay.safra.p2p.P2pClientProxy;
 import org.lwjgl.input.Keyboard;
 
 import java.io.IOException;
@@ -32,7 +33,7 @@ public final class SafraDirectConnectScreen extends GuiScreen {
         this.buttonList.clear();
         Keyboard.enableRepeatEvents(true);
         boolean storedAddress = P2pManager.isP2pStoredAddress(serverData.serverIP);
-        this.p2pEnabled = storedAddress || org.developerkubilay.safra.client.config.SafraClientConfig.get().isDirectConnectP2pEnabled();
+        this.p2pEnabled = storedAddress || SafraClientConfig.get().isDirectConnectP2pEnabled();
         String shownAddress = storedAddress ? P2pManager.toDisplayAddress(serverData.serverIP) : serverData.serverIP;
         this.ipField = new GuiTextField(0, this.fontRenderer, this.width / 2 - 100, 116, 200, 20);
         this.ipField.setMaxStringLength(200);
@@ -58,7 +59,7 @@ public final class SafraDirectConnectScreen extends GuiScreen {
         }
         if (button.id == 2) {
             this.p2pEnabled = !this.p2pEnabled;
-            org.developerkubilay.safra.client.config.SafraClientConfig.get().setDirectConnectP2pEnabled(this.p2pEnabled);
+            SafraClientConfig.get().setDirectConnectP2pEnabled(this.p2pEnabled);
             button.displayString = getToggleText();
             updateValidation();
             return;
@@ -74,8 +75,14 @@ public final class SafraDirectConnectScreen extends GuiScreen {
             updateValidation();
             return;
         }
-        if (keyCode == 28 || keyCode == 156) {
-            actionPerformed(this.selectButton);
+        if (keyCode == Keyboard.KEY_RETURN || keyCode == Keyboard.KEY_NUMPADENTER) {
+            if (this.selectButton.enabled) {
+                connect();
+            }
+            return;
+        }
+        if (keyCode == Keyboard.KEY_ESCAPE) {
+            this.mc.displayGuiScreen(parent);
             return;
         }
         super.keyTyped(typedChar, keyCode);
@@ -104,27 +111,34 @@ public final class SafraDirectConnectScreen extends GuiScreen {
     private void connect() {
         String address = this.ipField.getText().trim();
         serverData.serverIP = address;
-        try {
-            if (p2pEnabled) {
-                if (!P2pManager.isValidP2pAddress(address)) {
+        if (!p2pEnabled) {
+            this.mc.displayGuiScreen(new GuiConnecting(parent, this.mc, serverData));
+            return;
+        }
+        if (!P2pManager.isValidP2pAddress(address)) {
+            return;
+        }
+        serverData.serverIP = P2pManager.toStoredAddress(address);
+        P2pConnectingScreen progressScreen = new P2pConnectingScreen(parent, () -> P2pManager.getInstance().cancelPendingRewrite());
+        this.mc.displayGuiScreen(progressScreen);
+        P2pManager.getInstance().createRewriteAsync(serverData).whenComplete((rewriteResult, throwable) ->
+            this.mc.addScheduledTask(() -> {
+                if (this.mc == null || this.mc.currentScreen != progressScreen) {
                     return;
                 }
-                serverData.serverIP = P2pManager.toStoredAddress(address);
-                P2pManager.RewriteResult rewriteResult = P2pManager.getInstance().createRewrite(serverData);
+                if (throwable != null) {
+                    P2pClientProxy.clearConnectAttempt();
+                    Throwable cause = throwable instanceof CompletionException && throwable.getCause() != null
+                        ? throwable.getCause()
+                        : throwable;
+                    if (!(cause instanceof CancellationException)) {
+                        this.mc.displayGuiScreen(new GuiDisconnected(parent, "connect.failed", P2pErrorComponents.preparationFailure(cause)));
+                    }
+                    return;
+                }
                 this.mc.displayGuiScreen(new GuiConnecting(parent, this.mc, rewriteResult.serverInfo()));
-            } else {
-                this.mc.displayGuiScreen(new GuiConnecting(parent, this.mc, serverData));
-            }
-        } catch (IOException exception) {
-            String message = exception.getMessage() == null ? exception.toString() : exception.getMessage();
-            this.mc.displayGuiScreen(new net.minecraft.client.gui.GuiDisconnected(parent, "connect.failed", new TextComponentTranslation("safra.p2p.prepare_failed", message)));
-        } catch (CompletionException exception) {
-            Throwable cause = exception.getCause() == null ? exception : exception.getCause();
-            if (cause instanceof CancellationException) {
-                return;
-            }
-            this.mc.displayGuiScreen(new net.minecraft.client.gui.GuiDisconnected(parent, "connect.failed", new TextComponentString(cause.getMessage())));
-        }
+            })
+        );
     }
 
     private void updateValidation() {

@@ -25,6 +25,7 @@ public abstract class BaseSafraClientConfig {
     protected boolean openToLanP2pEnabled = true;
     protected boolean openToLanOnlineModeEnabled = false;
     protected boolean openToLanAllowCommandsEnabled = false;
+    protected boolean openToLanGrantHostOperator = false;
     protected boolean openToLanFixedCodeEnabled = true;
     protected String openToLanFixedCode = "";
     protected Map<String, String> openToLanGameRules = new LinkedHashMap<>();
@@ -73,13 +74,6 @@ public abstract class BaseSafraClientConfig {
         return dontSayCode;
     }
 
-    public synchronized void setDontSayCode(boolean dontSayCode) {
-        if (this.dontSayCode != dontSayCode) {
-            this.dontSayCode = dontSayCode;
-            save();
-        }
-    }
-
     public synchronized boolean isNeverUseRelayServer() {
         return neverUseRelayServer;
     }
@@ -112,6 +106,7 @@ public abstract class BaseSafraClientConfig {
         String normalized = normalizeSiteApiVersion(siteApiVersion);
         if (!this.siteApiVersion.equals(normalized)) {
             this.siteApiVersion = normalized;
+            P2pConstants.setRuntimeSiteApiVersion(normalized);
             save();
         }
     }
@@ -123,6 +118,17 @@ public abstract class BaseSafraClientConfig {
     public synchronized void setOpenToLanAllowCommandsEnabled(boolean openToLanAllowCommandsEnabled) {
         if (this.openToLanAllowCommandsEnabled != openToLanAllowCommandsEnabled) {
             this.openToLanAllowCommandsEnabled = openToLanAllowCommandsEnabled;
+            save();
+        }
+    }
+
+    public synchronized boolean isOpenToLanGrantHostOperator() {
+        return openToLanGrantHostOperator;
+    }
+
+    public synchronized void setOpenToLanGrantHostOperator(boolean openToLanGrantHostOperator) {
+        if (this.openToLanGrantHostOperator != openToLanGrantHostOperator) {
+            this.openToLanGrantHostOperator = openToLanGrantHostOperator;
             save();
         }
     }
@@ -176,9 +182,8 @@ public abstract class BaseSafraClientConfig {
         }
     }
 
-    public synchronized void resetOpenToLanServerSettings() {
-        boolean changed = openToLanAllowCommandsEnabled || !openToLanGameRules.isEmpty();
-        openToLanAllowCommandsEnabled = false;
+    public synchronized void resetOpenToLanGameRules() {
+        boolean changed = !openToLanGameRules.isEmpty();
         openToLanGameRules = new LinkedHashMap<>();
         if (changed) {
             save();
@@ -263,9 +268,10 @@ public abstract class BaseSafraClientConfig {
     }
 
     private static String normalizeSiteApiVersion(String siteApiVersion) {
-        return siteApiVersion == null || siteApiVersion.trim().isEmpty()
-            ? "3.0"
-            : siteApiVersion.trim();
+        if (siteApiVersion == null || siteApiVersion.trim().isEmpty()) {
+            return "3.0";
+        }
+        return "3.0";
     }
 
     private static String normalizeOpenToLanFixedCode(String openToLanFixedCode) {

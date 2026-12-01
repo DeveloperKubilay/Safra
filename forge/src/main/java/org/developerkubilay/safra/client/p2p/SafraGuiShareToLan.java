@@ -10,15 +10,20 @@ import net.minecraft.util.text.TextComponentString;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.util.text.TextFormatting;
 import net.minecraft.util.text.event.ClickEvent;
+import net.minecraft.util.text.event.HoverEvent;
 import net.minecraft.world.GameType;
+import net.minecraft.world.World;
 import org.developerkubilay.safra.client.config.RemoteRendezvousConfigUpdater;
 import org.developerkubilay.safra.client.config.SafraClientConfig;
+import org.developerkubilay.safra.p2p.P2pHostSupport;
 import org.developerkubilay.safra.p2p.P2pShareCode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.util.UUID;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
 public final class SafraGuiShareToLan extends GuiScreen {
@@ -141,27 +146,44 @@ public final class SafraGuiShareToLan extends GuiScreen {
         final int tcpPort = server.getServerPort();
         this.mc.ingameGUI.getChatGUI().printChatMessage(new TextComponentTranslation("safra.p2p.host.starting"));
         String fixedCode = ForgeLanSessionState.isFixedCodeEnabled() ? ForgeLanSessionState.getFixedCode() : null;
-        P2pManager.getInstance().startHostingAsync(tcpPort, fixedCode, () -> mc.addScheduledTask(new Runnable() {
-            @Override
-            public void run() {
-                publishRelayWarning();
-            }
-        })).whenComplete((shareCode, throwable) -> mc.addScheduledTask(new Runnable() {
-            @Override
-            public void run() {
-                if (throwable != null) {
-                    Throwable cause = throwable instanceof CompletionException && throwable.getCause() != null ? throwable.getCause() : throwable;
-                    if (cause instanceof CancellationException) {
-                        return;
-                    }
-                    String message = cause.getMessage() == null ? cause.toString() : cause.getMessage();
-                    SAFRA_LOGGER.warn("Safra P2P could not start on local TCP port {}", tcpPort, cause);
-                    mc.ingameGUI.getChatGUI().printChatMessage(new TextComponentTranslation("safra.p2p.host.failed", message).setStyle(new Style().setColor(TextFormatting.RED)));
-                    return;
+        World overworld = server.getWorld(0);
+        String worldCode = P2pHostSupport.formatWorldCode(server.getWorldName(), overworld == null ? 0L : overworld.getSeed());
+        UUID hostId = this.mc.player == null ? null : this.mc.player.getGameProfile().getId();
+        boolean grantHostOperator = ForgeLanSessionState.isGrantHostOperatorEnabled();
+        P2pManager manager = P2pManager.getInstance();
+        synchronized (manager) {
+            CompletableFuture<P2pShareCode> future = manager.startHostingAsync(tcpPort, fixedCode, worldCode, () -> mc.addScheduledTask(new Runnable() {
+                @Override
+                public void run() {
+                    publishRelayWarning();
                 }
-                publishShareCode(tcpPort, shareCode);
-            }
-        }));
+            }));
+            long generation = manager.getHostStartGeneration();
+            future.whenComplete((shareCode, throwable) -> {
+                if (throwable == null) {
+                    server.addScheduledTask(() -> SafraHostPermissions.activate(server, hostId, generation, grantHostOperator));
+                }
+                mc.addScheduledTask(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (mc.world == null || mc.getIntegratedServer() != server || manager.getHostStartGeneration() != generation) {
+                            return;
+                        }
+                        if (throwable != null) {
+                            Throwable cause = throwable instanceof CompletionException && throwable.getCause() != null ? throwable.getCause() : throwable;
+                            if (cause instanceof CancellationException) {
+                                return;
+                            }
+                            String message = cause.getMessage() == null ? cause.toString() : cause.getMessage();
+                            SAFRA_LOGGER.warn("Safra P2P could not start on local TCP port {}", tcpPort, cause);
+                            mc.ingameGUI.getChatGUI().printChatMessage(new TextComponentTranslation("safra.p2p.host.failed", message).setStyle(new Style().setColor(TextFormatting.RED)));
+                            return;
+                        }
+                        publishShareCode(tcpPort, shareCode);
+                    }
+                });
+            });
+        }
     }
 
     private void publishRelayWarning() {
@@ -191,9 +213,14 @@ public final class SafraGuiShareToLan extends GuiScreen {
         SAFRA_LOGGER.info("Safra P2P server opened on local TCP port {}. Share code: {}",
             tcpPort, hidden ? "hidden" : shareCodeText);
         GuiScreen.setClipboardString(shareCodeText);
-        TextComponentString display = new TextComponentString(shareCodeText);
-        display.setStyle(new Style().setColor(TextFormatting.AQUA).setUnderlined(Boolean.TRUE));
         if (!hidden) {
+            TextComponentString display = new TextComponentString(shareCodeText);
+            display.setStyle(new Style()
+                .setColor(TextFormatting.AQUA)
+                .setUnderlined(Boolean.TRUE)
+                .setClickEvent(new ShareCodeClickEvent(shareCodeText))
+                .setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, new TextComponentTranslation("safra.p2p.copy_hint")))
+                .setInsertion(shareCodeText));
             this.mc.ingameGUI.getChatGUI().printChatMessage(new TextComponentTranslation("safra.p2p.host.started", display));
         }
         if (RemoteRendezvousConfigUpdater.hasNewerModVersion()) {

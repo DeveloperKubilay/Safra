@@ -68,6 +68,7 @@ public final class RemoteRendezvousConfigUpdater {
         try {
             request = new Request.Builder()
                 .url(url)
+                .header("User-Agent", SafraBuildInfo.userAgent())
                 .get()
                 .build();
         } catch (RuntimeException exception) {

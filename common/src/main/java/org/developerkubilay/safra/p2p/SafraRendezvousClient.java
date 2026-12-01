@@ -5,7 +5,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.google.gson.JsonPrimitive;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -36,9 +35,14 @@ final class SafraRendezvousClient {
     private static final Logger LOGGER = LoggerFactory.getLogger(SafraRendezvousClient.class);
     private static final Gson GSON = new Gson();
     private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
+    private static final int[] CONNECT_RETRY_DELAYS_MS = {0, 750};
+    private static final java.security.SecureRandom TOKEN_RANDOM = new java.security.SecureRandom();
     private static final OkHttpClient HTTP_CLIENT = new OkHttpClient.Builder()
-        .connectTimeout(P2pConstants.RENDEZVOUS_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .connectTimeout(P2pConstants.RENDEZVOUS_REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         .readTimeout(0L, TimeUnit.MILLISECONDS)
+        .build();
+    private static final OkHttpClient FINITE_HTTP_CLIENT = HTTP_CLIENT.newBuilder()
+        .readTimeout(P2pConstants.RENDEZVOUS_REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         .build();
 
     private SafraRendezvousClient() {
@@ -46,20 +50,27 @@ final class SafraRendezvousClient {
 
     static HostSession startHost(int tcpPort, int tunnelToken, String preferredRendezvousCode, Collection<InetSocketAddress> publicEndpoints,
                                  Collection<InetSocketAddress> voicePublicEndpoints,
-                                 Consumer<InetSocketAddress> punchHandler,
+                                 java.util.function.BiConsumer<InetSocketAddress, Integer> punchHandler,
                                  Consumer<InetSocketAddress> voicePunchHandler,
-                                 Consumer<InetSocketAddress> relayRequestHandler) throws IOException {
-        InetSocketAddress primaryEndpoint = preferredEndpoint(publicEndpoints);
-        if (primaryEndpoint == null) {
-            throw new IOException("Safra host requires at least one UDP endpoint");
-        }
+                                 java.util.function.BiConsumer<InetSocketAddress, Integer> relayRequestHandler) throws IOException {
+        return startHost(tcpPort, tunnelToken, preferredRendezvousCode, null, publicEndpoints, voicePublicEndpoints,
+            punchHandler, voicePunchHandler, relayRequestHandler);
+    }
 
+    static HostSession startHost(int tcpPort, int tunnelToken, String preferredRendezvousCode, String worldCode,
+                                 Collection<InetSocketAddress> publicEndpoints,
+                                 Collection<InetSocketAddress> voicePublicEndpoints,
+                                 java.util.function.BiConsumer<InetSocketAddress, Integer> punchHandler,
+                                 Consumer<InetSocketAddress> voicePunchHandler,
+                                 java.util.function.BiConsumer<InetSocketAddress, Integer> relayRequestHandler) throws IOException {
+        InetSocketAddress primaryEndpoint = preferredEndpoint(publicEndpoints);
         Api3HostSessionBackend backend = new Api3HostSessionBackend(punchHandler, voicePunchHandler, relayRequestHandler);
         try {
             String code = backend.open(
                 tcpPort,
                 tunnelToken,
                 preferredRendezvousCode,
+                worldCode,
                 primaryEndpoint,
                 preferredEndpoint(voicePublicEndpoints)
             );
@@ -72,10 +83,6 @@ final class SafraRendezvousClient {
 
     static JoinSession join(String code, Collection<InetSocketAddress> publicEndpoints) throws IOException {
         InetSocketAddress primaryEndpoint = preferredEndpoint(publicEndpoints);
-        if (primaryEndpoint == null) {
-            throw new IOException("Safra join requires at least one UDP endpoint");
-        }
-
         Api3JoinSessionBackend backend = new Api3JoinSessionBackend(code);
         backend.open(primaryEndpoint);
         return new JoinSession(code, backend);
@@ -122,6 +129,8 @@ final class SafraRendezvousClient {
     }
 
     private interface JoinSessionBackend extends AutoCloseable {
+        String worldCode();
+
         InetSocketAddress hostAddress(boolean relayPreferred);
 
         int tunnelToken();
@@ -139,9 +148,9 @@ final class SafraRendezvousClient {
     }
 
     private static final class Api3HostSessionBackend implements HostSessionBackend {
-        private final Consumer<InetSocketAddress> punchHandler;
+        private final java.util.function.BiConsumer<InetSocketAddress, Integer> punchHandler;
         private final Consumer<InetSocketAddress> voicePunchHandler;
-        private final Consumer<InetSocketAddress> relayRequestHandler;
+        private final java.util.function.BiConsumer<InetSocketAddress, Integer> relayRequestHandler;
         private final CompletableFuture<String> codeFuture = new CompletableFuture<>();
 
         private volatile Response streamResponse;
@@ -151,22 +160,23 @@ final class SafraRendezvousClient {
         private volatile JsonObject hostRequest;
         private volatile String code;
         private volatile InetSocketAddress lastJoinerAddress;
+        private volatile int lastJoinerToken;
         private volatile P2pTurnCredentials pendingRelayCredentials;
         private volatile boolean relayAssigned;
         private volatile boolean relayRequestQueued;
 
-        private Api3HostSessionBackend(Consumer<InetSocketAddress> punchHandler,
+        private Api3HostSessionBackend(java.util.function.BiConsumer<InetSocketAddress, Integer> punchHandler,
                                        Consumer<InetSocketAddress> voicePunchHandler,
-                                       Consumer<InetSocketAddress> relayRequestHandler) {
+                                       java.util.function.BiConsumer<InetSocketAddress, Integer> relayRequestHandler) {
             this.punchHandler = punchHandler;
             this.voicePunchHandler = voicePunchHandler;
             this.relayRequestHandler = relayRequestHandler;
         }
 
-        private String open(int tcpPort, int tunnelToken, String preferredCode, InetSocketAddress endpoint,
-                            InetSocketAddress voiceEndpoint) throws IOException {
+        private String open(int tcpPort, int tunnelToken, String preferredCode, String worldCode,
+                            InetSocketAddress endpoint, InetSocketAddress voiceEndpoint) throws IOException {
             JsonObject request = new JsonObject();
-            if (!P2pConstants.forceHostFailSafeRelay()) {
+            if (!P2pConstants.forceHostFailSafeRelay() && endpoint != null) {
                 request.add("network", toNetwork(endpoint));
             }
             if (voiceEndpoint != null) {
@@ -176,6 +186,9 @@ final class SafraRendezvousClient {
             request.addProperty("minecraftTcpPort", tcpPort);
             if (preferredCode != null && !preferredCode.trim().isEmpty()) {
                 request.addProperty("code", preferredCode);
+            }
+            if (worldCode != null && !worldCode.trim().isEmpty()) {
+                request.addProperty("worldcode", worldCode);
             }
 
             hostRequest = request;
@@ -242,7 +255,7 @@ final class SafraRendezvousClient {
         }
 
         private void openEventStream(JsonObject request) throws IOException {
-            Response response = send(requestBuilder(httpUri("/session-create"))
+            Response response = sendStream(requestBuilder(httpUri("/session-create"))
                 .header("Accept", "text/event-stream")
                 .header("Content-Type", "application/json")
                 .post(RequestBody.create(JSON, GSON.toJson(request)))
@@ -354,7 +367,7 @@ final class SafraRendezvousClient {
                 code = receivedCode;
                 codeFuture.complete(code);
                 if (relayAssigned) {
-                    relayRequestHandler.accept(lastJoinerAddress);
+                    relayRequestHandler.accept(lastJoinerAddress, lastJoinerToken);
                 }
                 if (booleanValue(data, "relayRequired")) {
                     queueRelayRequest();
@@ -363,10 +376,11 @@ final class SafraRendezvousClient {
             }
             if ("session-joined".equals(event)) {
                 lastJoinerAddress = fromNetwork(array(data, "host"));
-                if (lastJoinerAddress != null) {
-                    punchHandler.accept(lastJoinerAddress);
+                lastJoinerToken = integerValue(data, "tunnelToken");
+                if (lastJoinerToken != 0) {
+                    punchHandler.accept(lastJoinerAddress, lastJoinerToken);
                     if (relayAssigned) {
-                        relayRequestHandler.accept(lastJoinerAddress);
+                        relayRequestHandler.accept(lastJoinerAddress, lastJoinerToken);
                     }
                 }
                 InetSocketAddress voiceJoiner = fromNetwork(array(data, "voiceHost"));
@@ -385,7 +399,7 @@ final class SafraRendezvousClient {
             if ("relay-assigned".equals(event)) {
                 pendingRelayCredentials = P2pTurnCredentialClient.parse(wrapIceServers(data));
                 relayAssigned = true;
-                relayRequestHandler.accept(lastJoinerAddress);
+                relayRequestHandler.accept(lastJoinerAddress, lastJoinerToken);
             }
         }
 
@@ -402,7 +416,7 @@ final class SafraRendezvousClient {
             request.addProperty("code", code);
             Response response = null;
             try {
-                response = send(requestBuilder(httpUri("/relay-request"))
+                response = sendStream(requestBuilder(httpUri("/relay-request"))
                     .header("Accept", "text/event-stream")
                     .header("Content-Type", "application/json")
                     .post(RequestBody.create(JSON, GSON.toJson(request)))
@@ -430,21 +444,33 @@ final class SafraRendezvousClient {
 
     private static final class Api3JoinSessionBackend implements JoinSessionBackend {
         private final String code;
+        private final int tunnelToken = randomTunnelToken();
+        private volatile String worldCode;
         private InetSocketAddress joinAddress;
         private InetSocketAddress hostAddress;
         private InetSocketAddress voiceAddress;
         private InetSocketAddress relayAddress;
         private P2pTurnCredentials relayCredentials;
+        private volatile boolean closed;
+        private volatile okhttp3.Call relayCall;
 
         private Api3JoinSessionBackend(String code) {
             this.code = code;
+        }
+
+        @Override
+        public String worldCode() {
+            return worldCode;
         }
 
         private void open(InetSocketAddress endpoint) throws IOException {
             joinAddress = endpoint;
             JsonObject request = new JsonObject();
             request.addProperty("code", code);
-            request.add("network", toNetwork(endpoint));
+            request.addProperty("tunnelToken", tunnelToken);
+            if (endpoint != null) {
+                request.add("network", toNetwork(endpoint));
+            }
             Response response = send(requestBuilder(httpUri("/session-join"))
                 .header("Content-Type", "application/json")
                 .post(RequestBody.create(JSON, GSON.toJson(request)))
@@ -461,6 +487,7 @@ final class SafraRendezvousClient {
                 JsonObject relay = object(json, "relay");
                 relayAddress = relayNetwork(relay);
                 relayCredentials = relayCredentials(relay);
+                worldCode = string(json, "worldcode");
                 if (hostAddress == null && relayAddress == null) {
                     throw new IOException("Safra join response did not include a host address");
                 }
@@ -479,7 +506,7 @@ final class SafraRendezvousClient {
 
         @Override
         public int tunnelToken() {
-            return P2pShareCode.rendezvousTunnelToken(code);
+            return tunnelToken;
         }
 
         @Override
@@ -517,16 +544,19 @@ final class SafraRendezvousClient {
                 if (localRelayEndpoint != null) {
                     refreshHostState(localRelayEndpoint);
                 }
-                return new ResolvedRelay(relayAddress, P2pShareCode.rendezvousTunnelToken(code), relayCredentials);
+                return new ResolvedRelay(relayAddress, tunnelToken, relayCredentials);
+            }
+            if (closed) {
+                throw new IOException("Safra join session was closed");
             }
 
             JsonObject request = new JsonObject();
             request.addProperty("code", code);
-            Response response = send(requestBuilder(httpUri("/relay-request"))
+            Response response = sendStream(requestBuilder(httpUri("/relay-request"))
                 .header("Accept", "text/event-stream")
                 .header("Content-Type", "application/json")
                 .post(RequestBody.create(JSON, GSON.toJson(request)))
-                .build());
+                .build(), call -> relayCall = call);
             try {
                 if (response.code() < 200 || response.code() >= 300) {
                     throw new IOException("Safra relay request returned HTTP " + response.code());
@@ -539,7 +569,7 @@ final class SafraRendezvousClient {
                     String event = "";
                     StringBuilder data = new StringBuilder();
                     String line;
-                    while ((line = reader.readLine()) != null) {
+                    while (!closed && (line = reader.readLine()) != null) {
                         if (line.isEmpty()) {
                             if (!event.trim().isEmpty()) {
                                 JsonObject json = parseApi3Object(data.toString(), "Safra relay payload is invalid");
@@ -550,7 +580,7 @@ final class SafraRendezvousClient {
                                     if (relayAddress == null) {
                                         throw new IOException("Safra relay response did not include a network endpoint");
                                     }
-                                    return new ResolvedRelay(relayAddress, P2pShareCode.rendezvousTunnelToken(code), relayCredentials);
+                                    return new ResolvedRelay(relayAddress, tunnelToken, relayCredentials);
                                 }
                                 if ("relay-timeout".equals(event)) {
                                     throw new IOException(string(json, "message"));
@@ -571,14 +601,23 @@ final class SafraRendezvousClient {
                     }
                 }
             } finally {
+                relayCall = null;
                 response.close();
             }
 
+            if (closed) {
+                throw new IOException("Safra join session was closed");
+            }
             throw new IOException("Safra relay event stream closed");
         }
 
         @Override
         public void close() {
+            closed = true;
+            okhttp3.Call call = relayCall;
+            if (call != null) {
+                call.cancel();
+            }
         }
 
         @Override
@@ -599,6 +638,7 @@ final class SafraRendezvousClient {
 
             JsonObject request = new JsonObject();
             request.addProperty("code", code);
+            request.addProperty("tunnelToken", tunnelToken);
             request.add("network", toNetwork(endpoint));
             Response response = send(requestBuilder(httpUri("/session-join"))
                 .header("Content-Type", "application/json")
@@ -611,6 +651,10 @@ final class SafraRendezvousClient {
 
                 String body = response.body() != null ? response.body().string() : "";
                 JsonObject json = parseApi3Object(body, "Safra join refresh response is invalid");
+                String refreshedWorld = string(json, "worldcode");
+                if (refreshedWorld != null && !refreshedWorld.trim().isEmpty()) {
+                    worldCode = refreshedWorld;
+                }
                 InetSocketAddress refreshedHost = fromNetwork(array(json, "host"));
                 if (refreshedHost != null) {
                     hostAddress = refreshedHost;
@@ -699,6 +743,10 @@ final class SafraRendezvousClient {
             return code;
         }
 
+        String worldCode() {
+            return backend.worldCode();
+        }
+
         InetSocketAddress hostAddress(boolean relayPreferred) {
             return backend.hostAddress(relayPreferred);
         }
@@ -778,7 +826,9 @@ final class SafraRendezvousClient {
     }
 
     private static Request.Builder requestBuilder(URI uri) {
-        Request.Builder builder = new Request.Builder().url(uri.toString());
+        Request.Builder builder = new Request.Builder()
+            .url(uri.toString())
+            .header("User-Agent", SafraBuildInfo.userAgent());
         String token = P2pConstants.rendezvousToken();
         if (token != null && !token.trim().isEmpty()) {
             builder.header("Authorization", "Bearer " + token.trim());
@@ -787,10 +837,21 @@ final class SafraRendezvousClient {
     }
 
     private static Response send(Request request) throws IOException {
+        return send(request, FINITE_HTTP_CLIENT, null);
+    }
+
+    private static Response sendStream(Request request) throws IOException {
+        return send(request, HTTP_CLIENT, null);
+    }
+
+    private static Response sendStream(Request request, Consumer<okhttp3.Call> callTracker) throws IOException {
+        return send(request, HTTP_CLIENT, callTracker);
+    }
+
+    private static Response send(Request request, OkHttpClient client, Consumer<okhttp3.Call> callTracker) throws IOException {
         IOException lastFailure = null;
-        int[] retryDelays = {0, 1_000, 10_000};
-        for (int attempt = 0; attempt < retryDelays.length; attempt++) {
-            int delayMs = retryDelays[attempt];
+        for (int attempt = 0; attempt < CONNECT_RETRY_DELAYS_MS.length; attempt++) {
+            int delayMs = CONNECT_RETRY_DELAYS_MS[attempt];
             if (delayMs > 0) {
                 try {
                     Thread.sleep(delayMs);
@@ -800,14 +861,18 @@ final class SafraRendezvousClient {
                 }
             }
             try {
-                return HTTP_CLIENT.newCall(request).execute();
+                okhttp3.Call call = client.newCall(request);
+                if (callTracker != null) {
+                    callTracker.accept(call);
+                }
+                return call.execute();
             } catch (IOException exception) {
                 lastFailure = exception;
-                if (!isRetryableConnectFailure(exception) || attempt + 1 >= retryDelays.length) {
+                if (!isRetryableConnectFailure(exception) || attempt + 1 >= CONNECT_RETRY_DELAYS_MS.length) {
                     throw exception;
                 }
                 LOGGER.warn("Safra API connection retry {}/{} for {} after {}", attempt + 1,
-                    retryDelays.length - 1, request.url().host(), exception.toString());
+                    CONNECT_RETRY_DELAYS_MS.length - 1, request.url().host(), exception.toString());
             }
         }
         throw lastFailure == null ? new IOException("Safra API connection failed") : lastFailure;
@@ -816,13 +881,36 @@ final class SafraRendezvousClient {
     private static boolean isRetryableConnectFailure(Throwable throwable) {
         Throwable current = throwable;
         while (current != null) {
-            if (current instanceof ConnectException || current instanceof UnknownHostException
-                || current instanceof SocketTimeoutException) {
+            if (current instanceof ConnectException || current instanceof UnknownHostException) {
+                return true;
+            }
+            if (current instanceof SocketTimeoutException && current.getMessage() != null
+                && current.getMessage().toLowerCase(Locale.ROOT).contains("connect")) {
                 return true;
             }
             current = current.getCause();
         }
         return false;
+    }
+
+    private static int randomTunnelToken() {
+        int token;
+        do {
+            token = TOKEN_RANDOM.nextInt();
+        } while (token == 0);
+        return token;
+    }
+
+    private static int integerValue(JsonObject object, String key) {
+        if (object == null) {
+            return 0;
+        }
+        JsonElement element = object.get(key);
+        try {
+            return element != null && element.isJsonPrimitive() ? element.getAsInt() : 0;
+        } catch (RuntimeException exception) {
+            return 0;
+        }
     }
 
     private static JsonObject wrapIceServers(JsonObject turnCredentials) {
@@ -845,9 +933,9 @@ final class SafraRendezvousClient {
     private static JsonArray toNetwork(InetSocketAddress endpoint) {
         JsonArray network = new JsonArray();
         InetAddress address = endpoint.getAddress();
-        network.add(new JsonPrimitive(P2pSockets.addressFamily(endpoint)));
-        network.add(new JsonPrimitive(address == null ? endpoint.getHostString() : address.getHostAddress()));
-        network.add(new JsonPrimitive(endpoint.getPort()));
+        network.add(P2pSockets.addressFamily(endpoint));
+        network.add(address == null ? endpoint.getHostString() : address.getHostAddress());
+        network.add(endpoint.getPort());
         return network;
     }
 

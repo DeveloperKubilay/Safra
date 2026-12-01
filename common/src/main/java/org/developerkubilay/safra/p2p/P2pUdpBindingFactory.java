@@ -149,7 +149,7 @@ final class P2pUdpBindingFactory {
         DatagramSocket socket = P2pSockets.ipv4DatagramSocket();
         return new P2pTransportBinding(
             new P2pDirectDatagramTransport(socket),
-            java.util.Collections.singletonList(new InetSocketAddress(P2pSockets.ipv4WildcardAddress(), socket.getLocalPort())),
+            java.util.Collections.<InetSocketAddress>emptyList(),
             java.util.Collections.<String, P2pStunClient.DiscoveredEndpoint>emptyMap(),
             false
         );

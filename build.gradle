@@ -1,4 +1,5 @@
 import groovy.json.JsonSlurper
+import java.util.Locale
 
 plugins {
     id 'java'
@@ -8,6 +9,40 @@ plugins {
 
 group = project.maven_group
 version = "${project.minecraft_version}-${project.mod_version}"
+
+ext.devBooleanProperty = { String name ->
+    def value = gradle.startParameter.projectProperties[name]
+    return value != null && Boolean.parseBoolean(value)
+}
+
+ext.buildTestMode = {
+    def normalize = { Object raw ->
+        def value = raw == null ? '' : raw.toString().trim()
+        if (value.isEmpty()) {
+            return 'off'
+        }
+
+        def normalized = value.toLowerCase(Locale.ROOT)
+        if (normalized == 'off' || normalized == 'directthenturn' || normalized == 'hostfailsafe') {
+            return normalized
+        }
+
+        throw new GradleException("Unsupported build test mode '${value}'. Supported values: off, directThenTurn, hostFailSafe")
+    }
+
+    def explicitMode = gradle.startParameter.projectProperties['build_mode']
+        ?: findProperty('build_mode')
+    if (explicitMode != null) {
+        return normalize(explicitMode)
+    }
+
+    if (ext.devBooleanProperty('forceDirectThenTurn')) {
+        return 'directthenturn'
+    }
+
+    return 'off'
+}.call()
+ext.buildDiagnostics = ext.devBooleanProperty('diagnostics')
 
 base {
     archivesName = project.archives_base_name
@@ -36,6 +71,11 @@ sourceSets {
             ]
             exclude 'safra.forge.mixins.json'
             exclude 'META-INF/mods.toml'
+        }
+    }
+    test {
+        java {
+            srcDirs = ['common/src/test/java']
         }
     }
 }
@@ -78,6 +118,11 @@ dependencies {
     embed("org.slf4j:slf4j-api:1.7.25") {
         transitive = false
     }
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testImplementation 'org.slf4j:slf4j-api:1.7.25'
+    testRuntimeOnly 'org.slf4j:slf4j-simple:1.7.25'
+    testRuntimeOnly 'com.google.code.gson:gson:2.11.0'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
 }
 
 def generatedLegacyLangDir = layout.buildDirectory.dir('generated/resources/legacyLang')
@@ -119,6 +164,8 @@ processResources {
     inputs.property 'mod_name', project.mod_name
     inputs.property 'mod_version', project.mod_version
     inputs.property 'mod_description', project.mod_description
+    inputs.property 'test_mode', project.ext.buildTestMode
+    inputs.property 'diagnostics', project.ext.buildDiagnostics
 
     from(generatedLegacyLangDir)
 
@@ -137,7 +184,9 @@ processResources {
             mod_version: project.mod_version,
             minecraft_version: project.minecraft_version,
             loader_name: 'forge',
-            loader_version: project.forge_version
+            loader_version: project.forge_version,
+            test_mode: project.ext.buildTestMode,
+            diagnostics: project.ext.buildDiagnostics
         )
     }
 }
@@ -167,4 +216,8 @@ tasks.withType(JavaExec).configureEach {
     javaLauncher.set(javaToolchains.launcherFor {
         languageVersion = JavaLanguageVersion.of(8)
     })
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
 }

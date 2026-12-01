@@ -2,7 +2,9 @@ package org.developerkubilay.safra.client.p2p;
 
 import net.minecraft.client.Minecraft;
 import org.developerkubilay.safra.client.config.SafraClientConfig;
+import org.developerkubilay.safra.p2p.P2pHostSupport;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -10,19 +12,22 @@ public final class ForgeLanSessionState {
     private static volatile boolean p2pEnabled = true;
     private static volatile boolean onlineModeEnabled = false;
     private static volatile boolean allowCommandsEnabled;
+    private static volatile boolean grantHostOperatorEnabled;
     private static volatile boolean fixedCodeEnabled;
     private static volatile String fixedCode = "";
-    private static volatile Map<String, String> gameRuleSnapshot = new LinkedHashMap<String, String>();
-    private static volatile Map<String, String> defaultGameRuleSnapshot = new LinkedHashMap<String, String>();
+    private static volatile Map<String, String> gameRuleSnapshot = Collections.emptyMap();
+    private static volatile Map<String, String> defaultGameRuleSnapshot = Collections.emptyMap();
 
     private ForgeLanSessionState() {
     }
 
     public static void loadFromConfig() {
+        P2pHostSupport.warmUp();
         SafraClientConfig config = SafraClientConfig.get();
         p2pEnabled = config.isOpenToLanP2pEnabled();
         onlineModeEnabled = config.isOpenToLanOnlineModeEnabled();
         allowCommandsEnabled = config.isOpenToLanAllowCommandsEnabled();
+        grantHostOperatorEnabled = config.isOpenToLanGrantHostOperator();
         fixedCodeEnabled = config.isOpenToLanFixedCodeEnabled();
         fixedCode = config.getOpenToLanFixedCode();
         gameRuleSnapshot = new LinkedHashMap<>(config.getOpenToLanGameRules());
@@ -43,6 +48,9 @@ public final class ForgeLanSessionState {
     public static void setP2pEnabled(boolean enabled) {
         p2pEnabled = enabled;
         SafraClientConfig.get().setOpenToLanP2pEnabled(enabled);
+        if (enabled) {
+            P2pHostSupport.warmUp();
+        }
     }
 
     public static boolean isOnlineModeEnabled() {
@@ -61,6 +69,15 @@ public final class ForgeLanSessionState {
     public static void setAllowCommandsEnabled(boolean enabled) {
         allowCommandsEnabled = enabled;
         SafraClientConfig.get().setOpenToLanAllowCommandsEnabled(enabled);
+    }
+
+    public static boolean isGrantHostOperatorEnabled() {
+        return grantHostOperatorEnabled;
+    }
+
+    public static void setGrantHostOperatorEnabled(boolean enabled) {
+        grantHostOperatorEnabled = enabled;
+        SafraClientConfig.get().setOpenToLanGrantHostOperator(enabled);
     }
 
     public static boolean isFixedCodeEnabled() {
@@ -105,20 +122,21 @@ public final class ForgeLanSessionState {
         SafraClientConfig.get().setOpenToLanGameRules(delta);
     }
 
-    public static void resetGameRules() {
-        gameRuleSnapshot = defaultGameRuleSnapshot.isEmpty()
-            ? java.util.Collections.<String, String>emptyMap()
-            : new LinkedHashMap<>(defaultGameRuleSnapshot);
-        SafraClientConfig.get().setOpenToLanGameRules(java.util.Collections.<String, String>emptyMap());
-    }
-
     public static void resetServerSettings() {
         allowCommandsEnabled = false;
-        gameRuleSnapshot = defaultGameRuleSnapshot.isEmpty()
-            ? new LinkedHashMap<String, String>()
-            : new LinkedHashMap<>(defaultGameRuleSnapshot);
+        grantHostOperatorEnabled = false;
+        fixedCodeEnabled = true;
+        resetGameRules();
         SafraClientConfig config = SafraClientConfig.get();
         config.setOpenToLanAllowCommandsEnabled(false);
-        config.setOpenToLanGameRules(gameRuleSnapshot);
+        config.setOpenToLanGrantHostOperator(false);
+        config.setOpenToLanFixedCodeEnabled(true);
+    }
+
+    public static void resetGameRules() {
+        gameRuleSnapshot = defaultGameRuleSnapshot.isEmpty()
+            ? Collections.<String, String>emptyMap()
+            : new LinkedHashMap<>(defaultGameRuleSnapshot);
+        SafraClientConfig.get().setOpenToLanGameRules(Collections.<String, String>emptyMap());
     }
 }
