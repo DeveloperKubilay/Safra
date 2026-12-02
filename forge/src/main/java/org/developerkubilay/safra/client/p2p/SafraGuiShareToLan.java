@@ -131,6 +131,7 @@ public final class SafraGuiShareToLan extends GuiScreen {
             this.mc.displayGuiScreen(null);
             return;
         }
+        org.developerkubilay.safra.server.SafraNetworkProtocolGuard.attach(server);
 
         if (!SafraClientConfig.get().getOpenToLanGameRules().isEmpty()) {
             ForgeLanGameRules.applyToServer(server, ForgeLanSessionState.getGameRuleSnapshot());

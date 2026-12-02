@@ -8,6 +8,8 @@ import net.minecraftforge.fml.common.event.FMLServerStartedEvent;
 import net.minecraftforge.fml.common.event.FMLServerStoppingEvent;
 import org.developerkubilay.safra.client.SafraForgeClientEvents;
 import org.developerkubilay.safra.server.DedicatedP2pServerManager;
+import org.developerkubilay.safra.server.SafraForgeServerEvents;
+import org.developerkubilay.safra.server.SafraNetworkProtocolGuard;
 
 @Mod(modid = SafraForge.MOD_ID, name = "Safra", version = SafraForge.VERSION)
 public final class SafraForge {
@@ -16,6 +18,7 @@ public final class SafraForge {
 
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
+        MinecraftForge.EVENT_BUS.register(new SafraForgeServerEvents());
         if (event.getSide().isClient()) {
             MinecraftForge.EVENT_BUS.register(new SafraForgeClientEvents());
         }
@@ -23,6 +26,7 @@ public final class SafraForge {
 
     @Mod.EventHandler
     public void serverStarted(FMLServerStartedEvent event) {
+        SafraNetworkProtocolGuard.attach(FMLCommonHandler.instance().getMinecraftServerInstance());
         DedicatedP2pServerManager.serverStarted(FMLCommonHandler.instance().getMinecraftServerInstance());
     }
 
