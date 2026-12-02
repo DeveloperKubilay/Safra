@@ -1,0 +1,190 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_number:
+        description: Version number
+        required: true
+        type: string
+      prerelease:
+        description: Publish as prerelease
+        required: false
+        default: false
+        type: boolean
+      build_mode:
+        description: Network test mode
+        required: true
+        default: off
+        type: choice
+        options:
+          - off
+          - directThenTurn
+      diagnostics:
+        description: Enable diagnostic logging
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.workflow }}-${{ github.event.inputs.version_number }}-${{ github.event.inputs.build_mode }}-${{ github.event.inputs.diagnostics }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Java 8 toolchain
+        id: java8
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+
+      - name: Set up Java 21 runtime
+        id: java21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Configure Gradle JVM for CI
+        shell: bash
+        run: |
+          echo "GRADLE_OPTS=-Dorg.gradle.java.home=${{ steps.java21.outputs.path }} -Dorg.gradle.java.installations.paths=${{ steps.java8.outputs.path }},${{ steps.java21.outputs.path }} -Dorg.gradle.java.installations.auto-detect=true" >> "$GITHUB_ENV"
+
+      - name: Resolve release version
+        shell: bash
+        run: |
+          branch_name="${GITHUB_REF_NAME}"
+          minecraft_version="${branch_name#Safra-}"
+          version_number="${{ github.event.inputs.version_number }}"
+          build_mode="${{ github.event.inputs.build_mode }}"
+          if [[ ! "$version_number" =~ ^[0-9A-Za-z][0-9A-Za-z.+_-]*$ ]]; then
+            echo "Invalid version_number: $version_number"
+            exit 1
+          fi
+          if [[ -z "$minecraft_version" ]]; then
+            echo "Could not resolve Minecraft version from branch name: $branch_name"
+            exit 1
+          fi
+          if [[ -z "$build_mode" || "$build_mode" == "false" ]]; then
+            build_mode="off"
+          fi
+
+          if [[ "$build_mode" != "off" && "$build_mode" != "directThenTurn" ]]; then
+            echo "Invalid build_mode: $build_mode"
+            exit 1
+          fi
+
+          release_tag="Safra-$minecraft_version"
+          release_title="Safra $minecraft_version-$version_number"
+          build_mode_args=""
+          if [[ "$build_mode" == "directThenTurn" ]]; then
+            release_tag="${release_tag}-${build_mode}"
+            release_title="${release_title} (${build_mode})"
+            build_mode_args="-PforceDirectThenTurn=true"
+          fi
+
+          echo "SAFRA_MINECRAFT_VERSION=$minecraft_version" >> "$GITHUB_ENV"
+          echo "SAFRA_VERSION=$version_number" >> "$GITHUB_ENV"
+          echo "SAFRA_TAG=$release_tag" >> "$GITHUB_ENV"
+          echo "SAFRA_RELEASE_TITLE=$release_title" >> "$GITHUB_ENV"
+          echo "SAFRA_BUILD_MODE=$build_mode" >> "$GITHUB_ENV"
+          echo "SAFRA_BUILD_MODE_ARGS=$build_mode_args" >> "$GITHUB_ENV"
+
+      - name: Resolve diagnostics mode
+        shell: bash
+        run: |
+          if [ "${{ github.event.inputs.diagnostics }}" = "true" ]; then
+            echo "SAFRA_DIAGNOSTICS_ARGS=-Pdiagnostics=true" >> "$GITHUB_ENV"
+          else
+            echo "SAFRA_DIAGNOSTICS_ARGS=" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build release artifacts
+        shell: bash
+        run: |
+          ./gradlew clean build --stacktrace \
+            -Pmod_version="${{ env.SAFRA_VERSION }}" \
+            $SAFRA_BUILD_MODE_ARGS \
+            $SAFRA_DIAGNOSTICS_ARGS
+
+      - name: Collect release artifacts
+        shell: bash
+        run: |
+          mkdir -p dist
+          shopt -s nullglob
+          for jar in build/libs/*.jar; do
+            name="$(basename "$jar")"
+            if [[ "$name" == *-dev.jar || "$name" == *-dev-preshadow.jar || "$name" == *-srg.jar ]]; then
+              continue
+            fi
+            cp "$jar" dist/
+          done
+          files=(dist/*.jar)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No release artifacts found in build/libs."
+            exit 1
+          fi
+          ls -la dist
+
+      - name: Prepare release notes
+        shell: bash
+        run: |
+          cat > release-notes.md <<EOF
+          Safra ${{ env.SAFRA_VERSION }} for Minecraft ${{ env.SAFRA_MINECRAFT_VERSION }}
+
+          Included artifacts:
+          - Forge
+
+          Build mode:
+          - ${{ env.SAFRA_BUILD_MODE }}
+
+          Diagnostics:
+          - ${{ github.event.inputs.diagnostics }}
+
+          Files are attached from the workflow build output.
+          EOF
+
+      - name: Ensure release tag is new
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          if gh release view "${{ env.SAFRA_TAG }}" >/dev/null 2>&1; then
+            echo "Release ${{ env.SAFRA_TAG }} already exists."
+            exit 1
+          fi
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          prerelease_flag=""
+          if [ "${{ github.event.inputs.prerelease }}" = "true" ]; then
+            prerelease_flag="--prerelease"
+          fi
+
+          gh release create "${{ env.SAFRA_TAG }}" dist/* \
+            --target "${GITHUB_SHA}" \
+            --title "${{ env.SAFRA_RELEASE_TITLE }}" \
+            --notes-file release-notes.md \
+            $prerelease_flag
