@@ -6,8 +6,14 @@ plugins {
 
 sourceSets {
     main {
-        java.srcDir(project(':common').file('src/main/java'))
-        resources.srcDir(project(':common').file('src/main/resources'))
+        java {
+            srcDir(project(':common').file('src/main/java'))
+            exclude 'org/developerkubilay/safra/mixin/**'
+        }
+        resources {
+            srcDir(project(':common').file('src/main/resources'))
+            exclude 'safra.forge.mixins.json'
+        }
     }
 }
 
@@ -41,13 +47,13 @@ minecraft {
 
     runs {
         client {
-            property 'safra.p2p.diagnostics', 'true'            if (forceDirectThenTurn) {
+            property 'safra.p2p.diagnostics', 'true'
+            if (forceDirectThenTurn) {
                 property 'safra.p2p.forceDirectThenTurn', 'true'
             }
             workingDirectory project.file('run')
             arg '--username'
             arg devUsername
-            arg "-mixin.config=${project.mod_id}.forge.mixins.json"
             property 'io.netty.transport.noNative', 'true'
             property 'java.net.preferIPv4Stack', 'false'
 
@@ -61,7 +67,6 @@ minecraft {
         server {
             workingDirectory project.file('run')
             arg 'nogui'
-            arg "-mixin.config=${project.mod_id}.forge.mixins.json"
 
             mods {
                 "${project.mod_id}" {
@@ -92,8 +97,6 @@ dependencies {
     embed('com.squareup.okhttp3:okhttp:3.12.13')
     embed('com.squareup.okio:okio:1.15.0')
     compileOnly "de.maxhenkel.voicechat:voicechat-api:${project.voicechat_api_version}"
-    compileOnly 'org.spongepowered:mixin:0.8.7'
-    annotationProcessor 'org.spongepowered:mixin:0.8.7:processor'
 }
 
 processResources {
@@ -145,9 +148,6 @@ tasks.named('jar', Jar) {
     }
     from(rootProject.file('LICENSE')) {
         rename { "${it}_${project.archives_base_name}" }
-    }
-    manifest {
-        attributes['MixinConfigs'] = "${project.mod_id}.forge.mixins.json"
     }
 }
 

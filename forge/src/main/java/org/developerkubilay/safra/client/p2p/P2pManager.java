@@ -254,6 +254,27 @@ public final class P2pManager {
         SafraHostPermissions.reset();
     }
 
+    public synchronized void stopActiveSessionOnDisconnect() {
+        stopHosting();
+        P2pClientProxy starting = startingClientProxy;
+        startingClientProxy = null;
+        if (starting != null) {
+            starting.close();
+        }
+
+        CompletableFuture<RewriteResult> pendingFuture = rewriteFuture;
+        rewriteFuture = null;
+        if (pendingFuture != null) {
+            pendingFuture.cancel(false);
+        }
+
+        if (activeClientProxy != null) {
+            pendingFailureKind = activeClientProxy.failureKind();
+            activeClientProxy.close();
+            activeClientProxy = null;
+        }
+    }
+
     public void tick(Minecraft client) {
         P2pHostService service = hostService;
         if (service == null && startingHostService == null) {
@@ -353,12 +374,14 @@ public final class P2pManager {
         if (target == null) {
             return;
         }
-        for (String fieldName : new String[]{"lan", "lanServer", "field_78842_g", "field_105417_", "f_105417_"}) {
+        for (String fieldName : new String[]{"lanServer", "field_181042_l", "lan", "field_78842_g", "field_105417_", "f_105417_"}) {
             try {
                 java.lang.reflect.Field field = ServerData.class.getDeclaredField(fieldName);
                 field.setAccessible(true);
                 field.setBoolean(target, lan);
-                return;
+                if (target.isOnLAN() == lan) {
+                    return;
+                }
             } catch (ReflectiveOperationException ignored) {
             }
         }
@@ -366,10 +389,12 @@ public final class P2pManager {
             if (field.getType() == boolean.class && !java.lang.reflect.Modifier.isStatic(field.getModifiers())) {
                 try {
                     field.setAccessible(true);
+                    boolean previous = field.getBoolean(target);
                     field.setBoolean(target, lan);
                     if (target.isOnLAN() == lan) {
                         return;
                     }
+                    field.setBoolean(target, previous);
                 } catch (Exception ignored) {
                 }
             }
