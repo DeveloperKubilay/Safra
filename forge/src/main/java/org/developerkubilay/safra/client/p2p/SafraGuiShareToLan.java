@@ -147,7 +147,15 @@ public final class SafraGuiShareToLan extends GuiScreen {
             return;
         }
 
-        final int tcpPort = server.getServerPort();
+        final int tcpPort = parseLanPort(port);
+        if (tcpPort <= 0) {
+            P2pManager.getInstance().stopHosting();
+            this.mc.ingameGUI.getChatGUI().printChatMessage(
+                new ChatComponentTranslation("safra.p2p.host.failed", "Invalid LAN port: " + port)
+                    .setChatStyle(new ChatStyle().setColor(EnumChatFormatting.RED))
+            );
+            return;
+        }
         this.mc.ingameGUI.getChatGUI().printChatMessage(new ChatComponentTranslation("safra.p2p.host.starting"));
         String fixedCode = ForgeLanSessionState.isFixedCodeEnabled() ? ForgeLanSessionState.getFixedCode() : null;
         World overworld = server.worldServerForDimension(0);
@@ -270,5 +278,17 @@ public final class SafraGuiShareToLan extends GuiScreen {
 
     private String getOnlineModeText() {
         return I18n.format(ForgeLanSessionState.isOnlineModeEnabled() ? "safra.p2p.online_mode.short.on" : "safra.p2p.online_mode.short.off");
+    }
+
+    private static int parseLanPort(String port) {
+        if (port == null) {
+            return -1;
+        }
+        try {
+            int parsed = Integer.parseInt(port.trim());
+            return parsed > 0 && parsed <= 65535 ? parsed : -1;
+        } catch (NumberFormatException ignored) {
+            return -1;
+        }
     }
 }
