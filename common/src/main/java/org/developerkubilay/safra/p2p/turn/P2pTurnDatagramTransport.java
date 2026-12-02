@@ -4,7 +4,7 @@ import org.developerkubilay.safra.p2p.P2pConstants;
 import org.developerkubilay.safra.p2p.P2pRuntime;
 import org.developerkubilay.safra.p2p.P2pSockets;
 import org.developerkubilay.safra.p2p.transport.P2pDatagramTransport;
-import org.slf4j.Logger;
+import org.apache.logging.log4j.Logger;
 
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;

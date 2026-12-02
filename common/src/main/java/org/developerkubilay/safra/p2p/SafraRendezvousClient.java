@@ -12,8 +12,8 @@ import okhttp3.RequestBody;
 import okhttp3.Response;
 import org.developerkubilay.safra.p2p.turn.P2pTurnCredentialClient;
 import org.developerkubilay.safra.p2p.turn.P2pTurnCredentials;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.apache.logging.log4j.Logger;
+import org.developerkubilay.safra.util.SafraLogger;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -32,7 +32,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 final class SafraRendezvousClient {
-    private static final Logger LOGGER = LoggerFactory.getLogger(SafraRendezvousClient.class);
+    private static final Logger LOGGER = SafraLogger.get(SafraRendezvousClient.class);
     private static final Gson GSON = new Gson();
     private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
     private static final int[] CONNECT_RETRY_DELAYS_MS = {0, 750};

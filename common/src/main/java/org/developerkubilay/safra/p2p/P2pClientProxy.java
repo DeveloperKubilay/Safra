@@ -2,8 +2,8 @@ package org.developerkubilay.safra.p2p;
 
 import org.developerkubilay.safra.p2p.transport.P2pDatagramTransport;
 import org.developerkubilay.safra.p2p.transport.P2pDirectDatagramTransport;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.apache.logging.log4j.Logger;
+import org.developerkubilay.safra.util.SafraLogger;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 public final class P2pClientProxy implements AutoCloseable {
-    private static final Logger LOGGER = LoggerFactory.getLogger(P2pClientProxy.class);
+    private static final Logger LOGGER = SafraLogger.get(P2pClientProxy.class);
     private static final long SILENCE_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(7L);
     private static final long PING_SILENCE_NANOS = TimeUnit.SECONDS.toNanos(2L);
     private static final long MIGRATE_PROBE_TIMEOUT_MS = 4_000L;
