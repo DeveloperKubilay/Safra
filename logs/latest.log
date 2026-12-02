@@ -1,5 +1,0 @@
-[10:54:33] [safra-turn-recv-test-race/WARN] [safra.P2pTurnDatagramTransportTest]: Safra TURN test-race receive failed over UDP: java.net.SocketException: socket closed
-[10:54:33] [safra-turn-udp-test-race-1/INFO] [safra.P2pTurnDatagramTransportTest]: Safra TURN test-race transport active via UDP: 127.0.0.1:54526
-[10:54:33] [Test worker/WARN] [safra.Fixture]: Safra TURN channel renewal failed for /192.0.2.1:25565: java.io.IOException: TURN request timed out
-[10:54:33] [safra-turn-udp-test-fast-primary-0/INFO] [safra.P2pTurnDatagramTransportTest]: Safra TURN test-fast-primary transport active via UDP: 127.0.0.1:54533
-[10:54:33] [Test worker/WARN] [safra.Fixture]: Safra TURN allocation refresh failed: java.io.IOException: TURN request timed out
