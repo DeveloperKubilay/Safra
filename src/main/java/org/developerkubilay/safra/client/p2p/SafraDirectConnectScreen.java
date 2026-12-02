@@ -1,10 +1,10 @@
 package org.developerkubilay.safra.client.p2p;
 
+import cpw.mods.fml.client.FMLClientHandler;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiDisconnected;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiTextField;
-import net.minecraft.client.multiplayer.GuiConnecting;
 import net.minecraft.client.multiplayer.ServerAddress;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.resources.I18n;
@@ -111,7 +111,7 @@ public final class SafraDirectConnectScreen extends GuiScreen {
         String address = this.ipField.getText().trim();
         serverData.serverIP = address;
         if (!p2pEnabled) {
-            this.mc.displayGuiScreen(new GuiConnecting(parent, this.mc, serverData));
+            FMLClientHandler.instance().connectToServer(parent, serverData);
             return;
         }
         if (!P2pManager.isValidP2pAddress(address)) {
@@ -135,7 +135,7 @@ public final class SafraDirectConnectScreen extends GuiScreen {
                     }
                     return;
                 }
-                this.mc.displayGuiScreen(new GuiConnecting(parent, this.mc, rewriteResult.serverInfo()));
+                FMLClientHandler.instance().connectToServer(parent, rewriteResult.serverInfo());
             })
         );
     }

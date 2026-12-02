@@ -1,5 +1,6 @@
 package org.developerkubilay.safra.client.p2p;
 
+import cpw.mods.fml.client.FMLClientHandler;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiDisconnected;
 import net.minecraft.client.gui.GuiListExtended;
@@ -7,7 +8,6 @@ import net.minecraft.client.gui.GuiMultiplayer;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.ServerListEntryNormal;
 import net.minecraft.client.gui.ServerSelectionList;
-import net.minecraft.client.multiplayer.GuiConnecting;
 import net.minecraft.client.multiplayer.ServerData;
 import org.developerkubilay.safra.p2p.P2pClientProxy;
 import org.apache.logging.log4j.Logger;
@@ -76,7 +76,7 @@ public class SafraGuiMultiplayer extends GuiMultiplayer {
                     }
                     return;
                 }
-                this.mc.displayGuiScreen(new GuiConnecting(this, this.mc, rewriteResult.serverInfo()));
+                FMLClientHandler.instance().connectToServer(this, rewriteResult.serverInfo());
             })
         );
         return true;
