@@ -268,14 +268,7 @@ public final class P2pManager {
         }
 
         IntegratedServer server = client.getIntegratedServer();
-        if (server == null) {
-            stopHosting();
-            return;
-        }
-
-        int currentPort = server.getServerPort();
-        if (currentPort != service.tcpPort()) {
-            LOGGER.info("Safra P2P host service stopping because LAN port changed from {} to {}", service.tcpPort(), currentPort);
+        if (server == null || !server.getPublic()) {
             stopHosting();
         }
     }
