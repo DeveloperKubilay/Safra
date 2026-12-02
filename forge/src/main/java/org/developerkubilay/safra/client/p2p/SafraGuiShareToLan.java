@@ -54,7 +54,7 @@ public final class SafraGuiShareToLan extends GuiScreen {
         this.buttonList.add(this.commandsButton);
         this.buttonList.add(this.p2pButton);
         this.buttonList.add(this.onlineModeButton);
-        this.buttonList.add(new GuiButton(4, this.width / 2 - 155, this.height - 52, 150, 20, I18n.format("selectServer.open")));
+        this.buttonList.add(new GuiButton(4, this.width / 2 - 155, this.height - 52, 150, 20, I18n.format("lanServer.start")));
         this.buttonList.add(new GuiButton(5, this.width / 2 + 5, this.height - 52, 150, 20, I18n.format("gui.cancel")));
         this.buttonList.add(new GuiButton(6, this.width / 2 - 100, this.height - 28, 200, 20, I18n.format("safra.p2p.server_settings.short")));
     }
