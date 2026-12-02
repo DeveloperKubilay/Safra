@@ -9,6 +9,8 @@ import net.minecraft.client.gui.ServerListEntryNormal;
 import net.minecraft.client.gui.ServerSelectionList;
 import net.minecraft.client.multiplayer.GuiConnecting;
 import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.network.ServerPinger;
+import net.minecraft.client.resources.I18n;
 import org.developerkubilay.safra.p2p.P2pClientProxy;
 import org.apache.logging.log4j.Logger;
 import org.developerkubilay.safra.util.SafraLogger;
@@ -16,6 +18,7 @@ import org.developerkubilay.safra.util.SafraLogger;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.net.UnknownHostException;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletionException;
 
@@ -27,8 +30,41 @@ public class SafraGuiMultiplayer extends GuiMultiplayer {
     private static final Method GET_LIST_ENTRY_METHOD = findMethod(GuiListExtended.class, "getListEntry", "func_148180_b", int.class);
     private static final Method GET_SERVER_DATA_METHOD = findMethod(ServerListEntryNormal.class, "getServerData", "func_148296_a");
 
+    private final ServerPinger safraServerPinger = new ServerPinger() {
+        @Override
+        public void ping(ServerData server) throws UnknownHostException {
+            if (server != null && P2pManager.isLikelyP2pAddress(server.serverIP)) {
+                server.pingToServer = 0L;
+                server.version = 210;
+                server.populationInfo = I18n.format("safra.p2p.server_list_status");
+                server.serverMOTD = I18n.format("safra.p2p.server_list_motd");
+                server.playerList = "";
+                server.pinged = true;
+                return;
+            }
+            super.ping(server);
+        }
+    };
+
     public SafraGuiMultiplayer(GuiScreen parentScreen) {
         super(parentScreen);
+    }
+
+    @Override
+    public ServerPinger getOldServerPinger() {
+        return this.safraServerPinger;
+    }
+
+    @Override
+    public void updateScreen() {
+        super.updateScreen();
+        this.safraServerPinger.pingPendingNetworks();
+    }
+
+    @Override
+    public void onGuiClosed() {
+        super.onGuiClosed();
+        this.safraServerPinger.clearPendingNetworks();
     }
 
     @Override
