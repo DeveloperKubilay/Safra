@@ -3,13 +3,13 @@ package org.developerkubilay.safra.p2p;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.apache.logging.log4j.Logger;
+import org.developerkubilay.safra.util.SafraLogger;
 
 import java.util.concurrent.TimeUnit;
 
 public final class RemoteRendezvousBootstrap {
-    private static final Logger LOGGER = LoggerFactory.getLogger(RemoteRendezvousBootstrap.class);
+    private static final Logger LOGGER = SafraLogger.get(RemoteRendezvousBootstrap.class);
     private static final String DEFAULT_SITE_API_VERSION = "3.0";
     private static final OkHttpClient HTTP_CLIENT = new OkHttpClient.Builder()
         .connectTimeout(6, TimeUnit.SECONDS)

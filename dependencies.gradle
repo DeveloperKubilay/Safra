@@ -2,11 +2,6 @@ dependencies {
     shadowImplementation("com.squareup.okhttp3:okhttp:3.12.13") {
         transitive = true
     }
-    shadowImplementation("org.slf4j:slf4j-api:1.7.25") {
-        transitive = false
-    }
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testImplementation("org.slf4j:slf4j-api:1.7.25")
-    testRuntimeOnly("org.slf4j:slf4j-simple:1.7.25")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.4")
 }

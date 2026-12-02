@@ -17,15 +17,15 @@ import org.developerkubilay.safra.client.config.RemoteRendezvousConfigUpdater;
 import org.developerkubilay.safra.client.config.SafraClientConfig;
 import org.developerkubilay.safra.p2p.P2pHostSupport;
 import org.developerkubilay.safra.p2p.P2pShareCode;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.apache.logging.log4j.Logger;
+import org.developerkubilay.safra.util.SafraLogger;
 
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
 public final class SafraGuiShareToLan extends GuiScreen {
-    private static final Logger SAFRA_LOGGER = LoggerFactory.getLogger("Safra");
+    private static final Logger SAFRA_LOGGER = SafraLogger.get("Safra");
     private final GuiScreen parent;
     private String gameMode = "survival";
     private boolean allowCommands;
