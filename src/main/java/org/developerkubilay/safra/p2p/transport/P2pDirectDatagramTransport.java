@@ -10,6 +10,7 @@ import org.developerkubilay.safra.p2p.P2pConstants;
 
 public final class P2pDirectDatagramTransport implements P2pDatagramTransport {
     private final DatagramSocket socket;
+    private final Object sendMonitor = new Object();
 
     public P2pDirectDatagramTransport(DatagramSocket socket) {
         this.socket = socket;
@@ -30,7 +31,7 @@ public final class P2pDirectDatagramTransport implements P2pDatagramTransport {
 
     @Override
     public void send(DatagramPacket packet) throws IOException {
-        synchronized (socket) {
+        synchronized (sendMonitor) {
             socket.send(packet);
         }
     }

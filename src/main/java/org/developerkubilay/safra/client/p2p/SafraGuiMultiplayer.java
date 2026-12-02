@@ -9,12 +9,15 @@ import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.ServerListEntryNormal;
 import net.minecraft.client.gui.ServerSelectionList;
 import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.network.OldServerPinger;
+import net.minecraft.client.resources.I18n;
 import org.developerkubilay.safra.p2p.P2pClientProxy;
 import org.apache.logging.log4j.Logger;
 import org.developerkubilay.safra.util.SafraLogger;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.net.UnknownHostException;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletionException;
 
@@ -26,8 +29,41 @@ public class SafraGuiMultiplayer extends GuiMultiplayer {
     private static final Method GET_LIST_ENTRY_METHOD = findMethod(GuiListExtended.class, "getListEntry", "func_148180_b", Integer.TYPE);
     private static final Method GET_SERVER_DATA_METHOD = findMethod(ServerListEntryNormal.class, "func_148296_a", "getServerData");
 
+    private final OldServerPinger safraServerPinger = new OldServerPinger() {
+        @Override
+        public void func_147224_a(ServerData server) throws UnknownHostException {
+            if (server != null && P2pManager.isLikelyP2pAddress(server.serverIP)) {
+                server.pingToServer = 0L;
+                server.field_82821_f = 5;
+                server.populationInfo = I18n.format("safra.p2p.server_list_status");
+                server.serverMOTD = I18n.format("safra.p2p.server_list_motd");
+                server.field_147412_i = "";
+                server.field_78841_f = true;
+                return;
+            }
+            super.func_147224_a(server);
+        }
+    };
+
     public SafraGuiMultiplayer(GuiScreen parentScreen) {
         super(parentScreen);
+    }
+
+    @Override
+    public OldServerPinger func_146789_i() {
+        return this.safraServerPinger;
+    }
+
+    @Override
+    public void updateScreen() {
+        super.updateScreen();
+        this.safraServerPinger.func_147223_a();
+    }
+
+    @Override
+    public void onGuiClosed() {
+        super.onGuiClosed();
+        this.safraServerPinger.func_147226_b();
     }
 
     @Override

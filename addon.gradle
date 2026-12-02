@@ -49,6 +49,15 @@ String escapeLegacyLangValue(String value) {
         .replace("\n", "\\n")
 }
 
+String toLegacyLangFileName(String jsonFileName) {
+    String baseName = jsonFileName.endsWith('.json') ? jsonFileName.substring(0, jsonFileName.length() - 5) : jsonFileName
+    String[] parts = baseName.split('_', 2)
+    if (parts.length == 2) {
+        return "${parts[0].toLowerCase(Locale.ROOT)}_${parts[1].toUpperCase(Locale.ROOT)}.lang"
+    }
+    return "${baseName}.lang"
+}
+
 tasks.register("generateLegacyLang") {
     inputs.files(fileTree("src/main/resources/assets/safra/lang") {
         include "*.json"
@@ -63,7 +72,7 @@ tasks.register("generateLegacyLang") {
             include "*.json"
         }.files.sort { it.name }.each { File jsonFile ->
             Map<String, Object> entries = new JsonSlurper().parse(jsonFile) as Map<String, Object>
-            File langFile = new File(outputRoot, "assets/safra/lang/${jsonFile.name.replace('.json', '.lang')}")
+            File langFile = new File(outputRoot, "assets/safra/lang/${toLegacyLangFileName(jsonFile.name)}")
             langFile.parentFile.mkdirs()
             String content = entries.collect { String key, Object value ->
                 "${key}=${escapeLegacyLangValue(String.valueOf(value))}"
