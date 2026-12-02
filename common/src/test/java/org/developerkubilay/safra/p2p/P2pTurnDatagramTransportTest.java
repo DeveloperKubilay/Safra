@@ -3,8 +3,8 @@ package org.developerkubilay.safra.p2p.turn;
 import org.developerkubilay.safra.p2p.P2pRuntime;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.apache.logging.log4j.Logger;
+import org.developerkubilay.safra.util.SafraLogger;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -185,7 +185,7 @@ class P2pTurnDatagramTransportTest {
                 600
             );
             long startMs = System.currentTimeMillis();
-            transport = P2pTurnDatagramTransport.open(LoggerFactory.getLogger(getClass()), "test-race", credentials);
+            transport = P2pTurnDatagramTransport.open(SafraLogger.get(getClass()), "test-race", credentials);
             long elapsedMs = System.currentTimeMillis() - startMs;
             secondaryTask.get(3, TimeUnit.SECONDS);
             assertEquals(relayed, transport.relayAddress());
@@ -232,7 +232,7 @@ class P2pTurnDatagramTransportTest {
                 "password",
                 600
             );
-            transport = P2pTurnDatagramTransport.open(LoggerFactory.getLogger(getClass()), "test-fast-primary", credentials);
+            transport = P2pTurnDatagramTransport.open(SafraLogger.get(getClass()), "test-fast-primary", credentials);
             primaryTask.get(3, TimeUnit.SECONDS);
             assertEquals(relayed, transport.relayAddress());
             assertEquals(0, secondaryPackets.get());
@@ -334,7 +334,7 @@ class P2pTurnDatagramTransportTest {
             Constructor<?> constructor = P2pTurnDatagramTransport.class.getDeclaredConstructor(Logger.class, String.class,
                 DatagramSocket.class, Socket.class, InetSocketAddress.class, String.class, int.class, String.class, String.class);
             constructor.setAccessible(true);
-            transport = (P2pTurnDatagramTransport) constructor.newInstance(LoggerFactory.getLogger(getClass()), "test", client, null,
+            transport = (P2pTurnDatagramTransport) constructor.newInstance(SafraLogger.get(getClass()), "test", client, null,
                 server.getLocalSocketAddress(), "UDP", 100, "user", "password");
             set(transport, "realm", "test");
             set(transport, "nonce", "test");

@@ -7,8 +7,8 @@ import net.minecraft.server.integrated.IntegratedServer;
 import net.minecraft.server.management.UserList;
 import net.minecraft.server.management.UserListOps;
 import net.minecraft.server.management.UserListOpsEntry;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.apache.logging.log4j.Logger;
+import org.developerkubilay.safra.util.SafraLogger;
 
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.UUID;
 
 public final class SafraHostPermissions {
-    private static final Logger LOGGER = LoggerFactory.getLogger(SafraHostPermissions.class);
+    private static final Logger LOGGER = SafraLogger.get(SafraHostPermissions.class);
     private static final int HOST_OPERATOR_LEVEL = 4;
     private static volatile Grant grant;
 

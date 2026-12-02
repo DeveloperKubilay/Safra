@@ -111,9 +111,6 @@ dependencies {
     embed("com.squareup.okhttp3:okhttp:3.12.13") {
         transitive = true
     }
-    embed("org.slf4j:slf4j-api:1.7.25") {
-        transitive = false
-    }
 }
 
 def generatedLegacyLangDir = file("$buildDir/generated/resources/legacyLang")

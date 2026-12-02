@@ -1,7 +1,7 @@
 package org.developerkubilay.safra.p2p;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.apache.logging.log4j.Logger;
+import org.developerkubilay.safra.util.SafraLogger;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -10,7 +10,7 @@ import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class P2pHostSupport {
-    private static final Logger LOGGER = LoggerFactory.getLogger(P2pHostSupport.class);
+    private static final Logger LOGGER = SafraLogger.get(P2pHostSupport.class);
     private static final AtomicBoolean WARMED_UP = new AtomicBoolean(false);
 
     private P2pHostSupport() {

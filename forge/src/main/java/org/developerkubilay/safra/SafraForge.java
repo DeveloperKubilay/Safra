@@ -17,7 +17,11 @@ public final class SafraForge {
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
         if (event.getSide().isClient()) {
-            MinecraftForge.EVENT_BUS.register(new SafraForgeClientEvents());
+            SafraForgeClientEvents clientEvents = new SafraForgeClientEvents();
+            MinecraftForge.EVENT_BUS.register(clientEvents);
+            if (FMLCommonHandler.instance().bus() != MinecraftForge.EVENT_BUS) {
+                FMLCommonHandler.instance().bus().register(clientEvents);
+            }
         }
     }
 
