@@ -6,8 +6,10 @@ import net.minecraft.client.gui.GuiDisconnected;
 import net.minecraft.client.gui.GuiMainMenu;
 import net.minecraft.client.gui.GuiMultiplayer;
 import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.client.gui.GuiScreenAddServer;
 import net.minecraft.client.gui.GuiShareToLan;
 import net.minecraft.client.multiplayer.GuiConnecting;
+import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.util.text.ITextComponent;
 import net.minecraft.util.text.event.ClickEvent;
@@ -19,6 +21,7 @@ import org.developerkubilay.safra.client.config.RemoteRendezvousConfigUpdater;
 import org.developerkubilay.safra.client.config.SafraClientConfig;
 import org.developerkubilay.safra.client.p2p.P2pErrorComponents;
 import org.developerkubilay.safra.client.p2p.P2pManager;
+import org.developerkubilay.safra.client.p2p.SafraGuiAddServer;
 import org.developerkubilay.safra.client.p2p.SafraGuiMultiplayer;
 import org.developerkubilay.safra.client.p2p.SafraGuiShareToLan;
 import org.developerkubilay.safra.client.p2p.ShareCodeClickEvent;
@@ -28,6 +31,8 @@ import org.lwjgl.input.Mouse;
 import java.lang.reflect.Field;
 
 public final class SafraForgeClientEvents {
+    private static final Field ADD_SERVER_PARENT_FIELD = findField(GuiScreenAddServer.class, "parentScreen", "field_146310_a");
+    private static final Field ADD_SERVER_DATA_FIELD = findField(GuiScreenAddServer.class, "serverData", "field_146311_h");
     private static final Field DISCONNECTED_REASON_FIELD = findField(GuiDisconnected.class, "reason", "field_146306_a");
     private static final Field DISCONNECTED_MESSAGE_FIELD = findField(GuiDisconnected.class, "message", "field_146304_f");
     private static final Field DISCONNECTED_PARENT_FIELD = findField(GuiDisconnected.class, "parentScreen", "field_146307_h");
@@ -55,6 +60,14 @@ public final class SafraForgeClientEvents {
         }
         if (event.getGui() instanceof GuiMultiplayer && !(event.getGui() instanceof SafraGuiMultiplayer)) {
             event.setGui(new SafraGuiMultiplayer(Minecraft.getMinecraft().currentScreen));
+            return;
+        }
+        if (event.getGui() instanceof GuiScreenAddServer) {
+            GuiScreenAddServer addScreen = (GuiScreenAddServer) event.getGui();
+            ServerData serverData = resolveAddServerData(addScreen);
+            if (serverData != null) {
+                event.setGui(new SafraGuiAddServer(resolveAddServerParent(addScreen), serverData));
+            }
             return;
         }
         if (event.getGui() instanceof GuiShareToLan && !(event.getGui() instanceof SafraGuiShareToLan)) {
@@ -102,6 +115,26 @@ public final class SafraForgeClientEvents {
             return;
         }
         P2pManager.getInstance().tick(Minecraft.getMinecraft());
+    }
+
+    private static GuiScreen resolveAddServerParent(GuiScreenAddServer gui) {
+        if (ADD_SERVER_PARENT_FIELD != null) {
+            try {
+                return (GuiScreen) ADD_SERVER_PARENT_FIELD.get(gui);
+            } catch (IllegalAccessException ignored) {
+            }
+        }
+        return Minecraft.getMinecraft().currentScreen;
+    }
+
+    private static ServerData resolveAddServerData(GuiScreenAddServer gui) {
+        if (ADD_SERVER_DATA_FIELD != null) {
+            try {
+                return (ServerData) ADD_SERVER_DATA_FIELD.get(gui);
+            } catch (IllegalAccessException ignored) {
+            }
+        }
+        return null;
     }
 
     private static GuiDisconnected rewriteDisconnectedScreen(GuiDisconnected screen) {
