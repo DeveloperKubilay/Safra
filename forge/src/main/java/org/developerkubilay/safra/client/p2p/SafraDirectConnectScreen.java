@@ -249,7 +249,7 @@ public final class SafraDirectConnectScreen extends ServerListScreen {
 
     private void refreshAddressField() {
         if (this.ipField != null) {
-            this.ipField.setSuggestion(this.p2pEnabled ? "Safra code" : null);
+            this.ipField.setSuggestion(this.p2pEnabled ? I18n.format("safra.p2p.placeholder") : null);
         }
     }
 

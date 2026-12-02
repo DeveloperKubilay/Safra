@@ -122,7 +122,7 @@ abstract class DirectJoinServerScreenMixin extends Screen {
         if (this.textFieldServerAddress == null) {
             return;
         }
-        this.textFieldServerAddress.setSuggestion(this.safra$p2pEnabled ? "Safra code" : null);
+        this.textFieldServerAddress.setSuggestion(this.safra$p2pEnabled ? new TranslationTextComponent("safra.p2p.placeholder").getString() : null);
     }
 
     @Unique

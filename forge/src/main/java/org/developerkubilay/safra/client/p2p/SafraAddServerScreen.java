@@ -227,7 +227,7 @@ public final class SafraAddServerScreen extends AddServerScreen {
 
     private void refreshAddressField() {
         if (this.addressField != null) {
-            this.addressField.setSuggestion(this.p2pEnabled ? "Safra code" : null);
+            this.addressField.setSuggestion(this.p2pEnabled ? I18n.format("safra.p2p.placeholder") : null);
         }
     }
 

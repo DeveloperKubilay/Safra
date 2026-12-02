@@ -121,7 +121,7 @@ abstract class DirectConnectServerScreenMixin extends Screen {
     private void safra$refreshAddressField() {
         TextFieldWidget addressField = this.safra$getAddressField();
         if (addressField != null) {
-            addressField.setSuggestion(this.safra$p2pEnabled ? "Safra code" : null);
+            addressField.setSuggestion(this.safra$p2pEnabled ? new TranslationTextComponent("safra.p2p.placeholder").getString() : null);
         }
     }
 
