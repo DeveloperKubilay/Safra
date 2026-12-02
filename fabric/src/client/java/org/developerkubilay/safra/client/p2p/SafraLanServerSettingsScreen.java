@@ -4,7 +4,6 @@ import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.world.EditGameRulesScreen;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.text.LiteralText;
 import net.minecraft.text.TranslatableText;
 import net.minecraft.world.GameRules;
 
@@ -52,7 +51,7 @@ public final class SafraLanServerSettingsScreen extends Screen {
             }));
 
         this.addButton(new ButtonWidget(this.width / 2 - 100, top + 168, 98, 20, new TranslatableText("gui.done"), button -> this.onClose()));
-        this.addButton(new ButtonWidget(this.width / 2 + 2, top + 168, 98, 20, new LiteralText("Back"), button -> this.onClose()));
+        this.addButton(new ButtonWidget(this.width / 2 + 2, top + 168, 98, 20, new TranslatableText("gui.back"), button -> this.onClose()));
     }
 
     @Override

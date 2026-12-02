@@ -6,6 +6,7 @@ import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.client.network.ServerInfo;
+import net.minecraft.client.resource.language.I18n;
 import net.minecraft.text.Text;
 import net.minecraft.text.TranslatableText;
 import org.developerkubilay.safra.client.config.SafraClientConfig;
@@ -137,11 +138,12 @@ abstract class AddServerScreenMixin extends Screen {
 
     @Unique
     private ButtonWidget safra$findPrimaryButton() {
+        String translatedAddLabel = I18n.translate("addServer.add");
         for (Element element : this.children()) {
             if (element instanceof ButtonWidget) {
                 ButtonWidget button = (ButtonWidget) element;
                 Text message = button.getMessage();
-                if (message != null && "addServer.add".equals(message.getString())) {
+                if (message instanceof TranslatableText && "addServer.add".equals(((TranslatableText) message).getKey())) {
                     return button;
                 }
             }
@@ -151,8 +153,11 @@ abstract class AddServerScreenMixin extends Screen {
             if (element instanceof ButtonWidget) {
                 ButtonWidget button = (ButtonWidget) element;
                 Text message = button.getMessage();
-                if (message != null && message.asString().equalsIgnoreCase("Done")) {
-                    return button;
+                if (message != null) {
+                    String label = message.getString();
+                    if (translatedAddLabel.equals(label) || "addServer.add".equals(label) || "Done".equalsIgnoreCase(label)) {
+                        return button;
+                    }
                 }
             }
         }

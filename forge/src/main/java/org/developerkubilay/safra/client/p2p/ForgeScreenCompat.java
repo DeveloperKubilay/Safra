@@ -24,7 +24,7 @@ public final class ForgeScreenCompat {
     private static final String[] ACTIVE_FIELDS = {"active", "field_230694_p_"};
     private static final String[] X_FIELDS = {"x", "field_230690_l_"};
     private static final String[] Y_FIELDS = {"y", "field_230691_m_"};
-    private static final String[] WIDTH_BUTTON_FIELDS = {"width", "field_230689_k_"};
+    private static final String[] WIDTH_BUTTON_FIELDS = {"width", "field_230688_j_"};
     private static final String[] HEIGHT_FIELDS_WIDGET = {"height", "field_230689_k_", "field_150862_g_"};
 
     private ForgeScreenCompat() {
@@ -74,7 +74,7 @@ public final class ForgeScreenCompat {
 
     public static void setButtonWidth(Button button, int width) {
         setIntField(button, width, WIDTH_BUTTON_FIELDS);
-        invokeNoResult(button, new String[]{"setWidth"}, new Class<?>[]{int.class}, width);
+        invokeNoResult(button, new String[]{"setWidth", "func_230991_b_"}, new Class<?>[]{int.class}, width);
     }
 
     public static void setButtonX(Button button, int x) {
@@ -93,7 +93,7 @@ public final class ForgeScreenCompat {
         if (invokeNoResult(button, new String[]{"setMessage", "func_238482_a_"}, new Class<?>[]{ITextComponent.class}, message)) {
             return;
         }
-        setObjectField(button, message, new String[]{"message", "field_230688_j_"});
+        setObjectField(button, message, new String[]{"message", "field_230684_a_"});
     }
 
     public static ITextComponent getButtonMessage(Button button) {
@@ -101,7 +101,7 @@ public final class ForgeScreenCompat {
         if (value instanceof ITextComponent) {
             return (ITextComponent) value;
         }
-        value = getFieldValue(button, new String[]{"message", "field_230688_j_"});
+        value = getFieldValue(button, new String[]{"message", "field_230684_a_"});
         return value instanceof ITextComponent ? (ITextComponent) value : null;
     }
 
