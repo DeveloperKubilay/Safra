@@ -17,8 +17,8 @@ import org.developerkubilay.safra.client.config.RemoteRendezvousConfigUpdater;
 import org.developerkubilay.safra.client.config.SafraClientConfig;
 import org.developerkubilay.safra.p2p.P2pHostSupport;
 import org.developerkubilay.safra.p2p.P2pShareCode;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.apache.logging.log4j.Logger;
+import org.developerkubilay.safra.util.SafraLogger;
 
 import java.io.IOException;
 import java.util.UUID;
@@ -27,7 +27,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
 public final class SafraGuiShareToLan extends GuiScreen {
-    private static final Logger SAFRA_LOGGER = LoggerFactory.getLogger("Safra P2P");
+    private static final Logger SAFRA_LOGGER = SafraLogger.get("Safra P2P");
     private final GuiScreen parent;
     private String gameMode = "survival";
     private boolean allowCommands;

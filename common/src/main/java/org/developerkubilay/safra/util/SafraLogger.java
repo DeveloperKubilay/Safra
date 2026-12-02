@@ -1,17 +1,17 @@
 package org.developerkubilay.safra.util;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 public final class SafraLogger {
-    private SafraLogger() {
-    }
+
+    private SafraLogger() {}
 
     public static Logger get(Class<?> clazz) {
-        return LoggerFactory.getLogger("safra." + clazz.getSimpleName());
+        return LogManager.getLogger("safra." + clazz.getSimpleName());
     }
 
     public static Logger get(String name) {
-        return LoggerFactory.getLogger("safra." + name);
+        return LogManager.getLogger("safra." + name);
     }
 }

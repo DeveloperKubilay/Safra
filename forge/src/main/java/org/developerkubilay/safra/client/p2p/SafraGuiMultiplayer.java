@@ -10,8 +10,8 @@ import net.minecraft.client.gui.ServerSelectionList;
 import net.minecraft.client.multiplayer.GuiConnecting;
 import net.minecraft.client.multiplayer.ServerData;
 import org.developerkubilay.safra.p2p.P2pClientProxy;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.apache.logging.log4j.Logger;
+import org.developerkubilay.safra.util.SafraLogger;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
@@ -20,7 +20,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletionException;
 
 public class SafraGuiMultiplayer extends GuiMultiplayer {
-    private static final Logger LOGGER = LoggerFactory.getLogger(SafraGuiMultiplayer.class);
+    private static final Logger LOGGER = SafraLogger.get(SafraGuiMultiplayer.class);
     private static final Field SERVER_LIST_SELECTOR_FIELD = findField(GuiMultiplayer.class, "serverListSelector", "field_146803_h");
     private static final Field SELECTED_SERVER_FIELD = findField(GuiMultiplayer.class, "selectedServer", "field_146811_z");
     private static final Method GET_SELECTED_METHOD = findMethod(ServerSelectionList.class, "getSelected", "func_148193_k");

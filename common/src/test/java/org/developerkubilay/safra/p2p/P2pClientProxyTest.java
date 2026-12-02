@@ -3,7 +3,7 @@ package org.developerkubilay.safra.p2p;
 import org.developerkubilay.safra.p2p.transport.P2pDirectDatagramTransport;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.slf4j.LoggerFactory;
+import org.developerkubilay.safra.util.SafraLogger;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -205,7 +205,7 @@ class P2pClientProxyTest {
              Socket clientSide = new Socket(P2pSockets.loopbackAddress(), listener.getLocalPort());
              Socket serverSide = listener.accept()) {
             ReliableTunnelConnection clientConn = new ReliableTunnelConnection(
-                LoggerFactory.getLogger(getClass()),
+                SafraLogger.get(getClass()),
                 "client",
                 7,
                 11,
@@ -217,7 +217,7 @@ class P2pClientProxyTest {
                 true
             );
             ReliableTunnelConnection hostConn = new ReliableTunnelConnection(
-                LoggerFactory.getLogger(getClass()),
+                SafraLogger.get(getClass()),
                 "host",
                 7,
                 11,
@@ -334,7 +334,7 @@ class P2pClientProxyTest {
             set(proxy, "tunnelEstablished", Boolean.TRUE);
             set(proxy, "lastPacketReceivedNanos", System.nanoTime() - TimeUnit.SECONDS.toNanos(10));
             ReliableTunnelConnection connection = new ReliableTunnelConnection(
-                LoggerFactory.getLogger(getClass()),
+                SafraLogger.get(getClass()),
                 "test",
                 7,
                 9,

@@ -5,8 +5,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.apache.logging.log4j.Logger;
+import org.developerkubilay.safra.util.SafraLogger;
 
 import java.io.DataInputStream;
 import java.io.IOException;
@@ -246,7 +246,7 @@ class P2pTurnChannelTest {
             Constructor<?> constructor = P2pTurnDatagramTransport.class.getDeclaredConstructor(Logger.class, String.class,
                 DatagramSocket.class, Socket.class, InetSocketAddress.class, String.class, int.class, String.class, String.class);
             constructor.setAccessible(true);
-            transport = (P2pTurnDatagramTransport) constructor.newInstance(LoggerFactory.getLogger(getClass()), "channel-test", clientUdp,
+            transport = (P2pTurnDatagramTransport) constructor.newInstance(SafraLogger.get(getClass()), "channel-test", clientUdp,
                 clientStream, server, tcp ? "TCP" : "UDP", timeout, "user", "password");
             set(transport, "realm", "test");
             set(transport, "nonce", "test");
