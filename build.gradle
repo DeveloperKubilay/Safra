@@ -187,10 +187,25 @@ subprojects {
             }
             filter { includeModule 'tech.kwik', 'kwik' }
         }
-        mavenCentral()
-        maven {
-            name = 'Fabric'
-            url = 'https://maven.fabricmc.net/'
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = 'Fabric'
+                    url = 'https://maven.fabricmc.net/'
+                }
+            }
+            filter {
+                includeGroupByRegex 'net\\.fabricmc(\\..*)?'
+            }
+        }
+        mavenCentral {
+            content {
+                excludeGroupByRegex 'net\\.fabricmc(\\..*)?'
+                excludeGroupByRegex 'net\\.neoforged(\\..*)?'
+                excludeGroupByRegex 'net\\.minecraftforge(\\..*)?'
+                excludeGroup 'org.spongepowered'
+                excludeGroup 'de.maxhenkel.voicechat'
+            }
         }
         maven {
             name = 'Forge'
