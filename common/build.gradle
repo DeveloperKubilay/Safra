@@ -32,6 +32,7 @@ processResources {
     inputs.property 'loader_version', 'unknown'
     inputs.property 'test_mode', rootProject.ext.buildTestMode
     inputs.property 'diagnostics', rootProject.ext.buildDiagnostics
+    inputs.property 'pack_format', project.pack_format
     filteringCharset = 'UTF-8'
 
     filesMatching('safra-build.properties') {
@@ -42,6 +43,12 @@ processResources {
             loader_version: 'unknown',
             test_mode: rootProject.ext.buildTestMode,
             diagnostics: rootProject.ext.buildDiagnostics
+        )
+    }
+
+    filesMatching('pack.mcmeta') {
+        expand(
+            pack_format: project.pack_format
         )
     }
 }

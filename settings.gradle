@@ -22,7 +22,16 @@ plugins {
 
 rootProject.name = 'Safra'
 
+def requestedMcVersion = (
+    gradle.startParameter.projectProperties['mcVersion']
+        ?: gradle.startParameter.projectProperties['minecraft_version']
+        ?: '26.4'
+).toString()
+def forgeUnsupportedVersions = ['26.4'] as Set
+
 include 'common'
 include 'fabric'
 include 'neoforge'
-include 'forge'
+if (!forgeUnsupportedVersions.contains(requestedMcVersion)) {
+    include 'forge'
+}

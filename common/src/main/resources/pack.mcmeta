@@ -1,9 +1,9 @@
 {
   "pack": {
     "description": "Safra resources",
-    "max_format": 97,
+    "max_format": ${pack_format},
     "min_format": [
-      97,
+      ${pack_format},
       0
     ]
   }

@@ -46,7 +46,7 @@ abstract class DirectConnectScreenMixin extends Screen {
 
     @Inject(method = "init", at = @At("TAIL"))
     private void safra$initP2pUi(CallbackInfo ci) {
-        this.ipEdit.setMaxLength(200);
+        this.ipEdit.setMaxLength(1024);
         boolean storedAddress = P2pManager.isP2pStoredAddress(this.ipEdit.getValue());
         if (!this.safra$p2pInitialized) {
             this.safra$p2pEnabled = storedAddress || SafraClientConfig.get().isDirectConnectP2pEnabled();

@@ -1,7 +1,7 @@
 plugins {
     id 'java-library'
     id 'maven-publish'
-    id 'net.neoforged.moddev' version '2.0.148'
+    id 'net.neoforged.moddev' version '2.0.150'
 }
 
 abstract class SafraMixinCompilerArgs implements org.gradle.process.CommandLineArgumentProvider {
@@ -28,12 +28,19 @@ abstract class SafraMixinCompilerArgs implements org.gradle.process.CommandLineA
     }
 }
 
+def neoforgeSplitDirs = rootProject.ext.versionSplitDirs(file('src/main/versionSplit'))
+def clientSplitDirs = rootProject.ext.versionSplitDirs(rootProject.file('common-mc/src/client/versionSplit'))
+def forgelikeSplitDirs = rootProject.ext.versionSplitDirs(rootProject.file('common-mc/src/forgelike/versionSplit'))
+
 sourceSets {
     main {
         java.srcDir(project(':common').file('src/main/java'))
         java.srcDir(rootProject.file('common-mc/src/client/java'))
         java.srcDir(rootProject.file('common-mc/src/forgelike/java'))
         resources.srcDir(project(':common').file('src/main/resources'))
+        neoforgeSplitDirs.each { java.srcDir(it) }
+        clientSplitDirs.each { java.srcDir(it) }
+        forgelikeSplitDirs.each { java.srcDir(it) }
     }
 }
 
@@ -54,9 +61,13 @@ mixinCompilerArgs.outMappings.set(mixinMappingsFile)
 mixinCompilerArgs.refmap.set(mixinRefmapFile)
 
 def mixinSources = project.files(
-    project.fileTree('src/main/java') { include '**/*Mixin.java' },
-    project.fileTree(rootProject.file('common-mc/src/client/java')) { include '**/*Mixin.java' },
-    project.fileTree(rootProject.file('common-mc/src/forgelike/java')) { include '**/*Mixin.java' }
+    [
+        project.fileTree('src/main/java') { include '**/*Mixin.java' },
+        project.fileTree(rootProject.file('common-mc/src/client/java')) { include '**/*Mixin.java' },
+        project.fileTree(rootProject.file('common-mc/src/forgelike/java')) { include '**/*Mixin.java' }
+    ] + (neoforgeSplitDirs + clientSplitDirs + forgelikeSplitDirs).collect {
+        project.fileTree(it) { include '**/*Mixin.java' }
+    }
 )
 
 tasks.withType(JavaCompile).configureEach {
@@ -222,6 +233,7 @@ processResources {
     inputs.property 'mod_description', project.mod_description
     inputs.property 'test_mode', rootProject.ext.buildTestMode
     inputs.property 'diagnostics', rootProject.ext.buildDiagnostics
+    inputs.property 'pack_format', project.pack_format
     filteringCharset = 'UTF-8'
 
     filesMatching('META-INF/neoforge.mods.toml') {
@@ -247,6 +259,12 @@ processResources {
             loader_version: project.neo_version,
             test_mode: rootProject.ext.buildTestMode,
             diagnostics: rootProject.ext.buildDiagnostics
+        )
+    }
+
+    filesMatching('pack.mcmeta') {
+        expand(
+            pack_format: project.pack_format
         )
     }
 }

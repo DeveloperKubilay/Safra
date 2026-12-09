@@ -8,11 +8,30 @@ plugins {
 apply from: 'gradle/kwik.gradle'
 
 def versionConfig = [
+    '26.2': [
+        base_minecraft_version       : '26.2',
+        fabric_minecraft_version     : '26.2',
+        fabric_mod_minecraft_version : '26.2',
+        loader_version               : '0.19.2',
+        fabric_version               : '0.152.0+26.2',
+        pack_format                  : 88,
+        minecraft_version            : '26.2',
+        minecraft_version_range      : '[26.2,26.3)',
+        neo_version                  : '26.2.0.7-beta',
+        neo_version_range            : '[26.2.0.7-beta,)',
+        loader_version_range         : '[1,)',
+        forge_version                : '65.0.0',
+        forge_version_range          : '[65,)',
+        forge_loader_version_range   : '[65,)',
+        forge_minecraft_version_range: '[26.2,26.3)'
+    ],
     '26.3': [
         base_minecraft_version       : '26.3',
         fabric_minecraft_version     : '26.3',
         fabric_mod_minecraft_version : '26.3',
+        loader_version               : '0.19.2',
         fabric_version               : '0.161.0+26.3',
+        pack_format                  : 97,
         minecraft_version            : '26.3',
         minecraft_version_range      : '[26.3,26.4)',
         neo_version                  : '26.3.0.99',
@@ -22,6 +41,23 @@ def versionConfig = [
         forge_version_range          : '[66,)',
         forge_loader_version_range   : '[66,)',
         forge_minecraft_version_range: '[26.3,26.4)'
+    ],
+    '26.4': [
+        base_minecraft_version       : '26.4',
+        fabric_minecraft_version     : '26.4',
+        fabric_mod_minecraft_version : '26.4',
+        loader_version               : '0.20.1',
+        fabric_version               : '0.169.3+26.4',
+        pack_format                  : 104,
+        minecraft_version            : '26.4',
+        minecraft_version_range      : '[26.4,26.5)',
+        neo_version                  : '26.4.0.0-beta',
+        neo_version_range            : '[26.4.0.0-beta,)',
+        loader_version_range         : '[1,)',
+        forge_version                : '67.0.0',
+        forge_version_range          : '[67,)',
+        forge_loader_version_range   : '[67,)',
+        forge_minecraft_version_range: '[26.4,26.5)'
     ]
 ]
 
@@ -30,7 +66,7 @@ def requestedMcVersion = (
         ?: findProperty('mcVersion')
         ?: gradle.startParameter.projectProperties['minecraft_version']
         ?: findProperty('default_minecraft_version')
-        ?: '26.3'
+        ?: '26.4'
 ).toString()
 def activeVersion = versionConfig[requestedMcVersion]
 if (activeVersion == null) {
@@ -39,6 +75,23 @@ if (activeVersion == null) {
 
 ext.mcVersion = requestedMcVersion
 ext.activeVersion = activeVersion
+ext.versionSplitDirs = { File root ->
+    if (!root.isDirectory()) {
+        return []
+    }
+
+    List order = versionConfig.keySet() as List
+    int active = order.indexOf(requestedMcVersion)
+    root.listFiles().findAll { it.isDirectory() }.sort { it.name }.collect { holder ->
+        holder.listFiles().findAll { it.isDirectory() }.collect {
+            int index = order.indexOf(it.name.replace('_', '.'))
+            if (index < 0) {
+                throw new GradleException("Unknown version directory ${it}")
+            }
+            [dir: it, index: index]
+        }.findAll { it.index <= active }.max { it.index }?.dir
+    }.findAll { it != null }
+}
 ext.versionConfig = versionConfig
 ext.supportedMcVersions = versionConfig.keySet() as List
 ext.buildDirectorySuffix = requestedMcVersion.replaceAll('[^0-9A-Za-z.-]+', '_')
@@ -108,7 +161,9 @@ subprojects {
     ext.base_minecraft_version = rootProject.ext.activeVersion.base_minecraft_version
     ext.fabric_minecraft_version = rootProject.ext.activeVersion.fabric_minecraft_version
     ext.fabric_mod_minecraft_version = rootProject.ext.activeVersion.fabric_mod_minecraft_version
+    ext.loader_version = rootProject.ext.activeVersion.loader_version
     ext.fabric_version = rootProject.ext.activeVersion.fabric_version
+    ext.pack_format = rootProject.ext.activeVersion.pack_format
     ext.minecraft_version = rootProject.ext.activeVersion.minecraft_version
     ext.minecraft_version_range = rootProject.ext.activeVersion.minecraft_version_range
     ext.neo_version = rootProject.ext.activeVersion.neo_version

@@ -28,12 +28,19 @@ abstract class SafraMixinCompilerArgs implements org.gradle.process.CommandLineA
     }
 }
 
+def forgeSplitDirs = rootProject.ext.versionSplitDirs(file('src/main/versionSplit'))
+def clientSplitDirs = rootProject.ext.versionSplitDirs(rootProject.file('common-mc/src/client/versionSplit'))
+def forgelikeSplitDirs = rootProject.ext.versionSplitDirs(rootProject.file('common-mc/src/forgelike/versionSplit'))
+
 sourceSets {
     main {
         java.srcDir(project(':common').file('src/main/java'))
         java.srcDir(rootProject.file('common-mc/src/client/java'))
         java.srcDir(rootProject.file('common-mc/src/forgelike/java'))
         resources.srcDir(project(':common').file('src/main/resources'))
+        forgeSplitDirs.each { java.srcDir(it) }
+        clientSplitDirs.each { java.srcDir(it) }
+        forgelikeSplitDirs.each { java.srcDir(it) }
     }
 }
 
@@ -66,11 +73,14 @@ tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
 
-// Every mixin the loader compiles, wherever its source lives.
 def mixinSources = project.files(
-    project.fileTree('src/main/java') { include '**/*Mixin.java' },
-    project.fileTree(rootProject.file('common-mc/src/client/java')) { include '**/*Mixin.java' },
-    project.fileTree(rootProject.file('common-mc/src/forgelike/java')) { include '**/*Mixin.java' }
+    [
+        project.fileTree('src/main/java') { include '**/*Mixin.java' },
+        project.fileTree(rootProject.file('common-mc/src/client/java')) { include '**/*Mixin.java' },
+        project.fileTree(rootProject.file('common-mc/src/forgelike/java')) { include '**/*Mixin.java' }
+    ] + (forgeSplitDirs + clientSplitDirs + forgelikeSplitDirs).collect {
+        project.fileTree(it) { include '**/*Mixin.java' }
+    }
 )
 
 tasks.register('formatMixinMappings') {
@@ -230,6 +240,7 @@ processResources {
     inputs.property 'mod_description', project.mod_description
     inputs.property 'test_mode', rootProject.ext.buildTestMode
     inputs.property 'diagnostics', rootProject.ext.buildDiagnostics
+    inputs.property 'pack_format', project.pack_format
     filteringCharset = 'UTF-8'
 
     filesMatching('META-INF/mods.toml') {
@@ -254,6 +265,12 @@ processResources {
             loader_version: project.forge_version,
             test_mode: rootProject.ext.buildTestMode,
             diagnostics: rootProject.ext.buildDiagnostics
+        )
+    }
+
+    filesMatching('pack.mcmeta') {
+        expand(
+            pack_format: project.pack_format
         )
     }
 }

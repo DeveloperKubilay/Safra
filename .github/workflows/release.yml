@@ -10,7 +10,9 @@ on:
         type: choice
         options:
           - all
+          - 26.2
           - 26.3
+          - 26.4
       version_number:
         description: Mod version
         required: true
@@ -63,7 +65,7 @@ jobs:
           version_number="${{ github.event.inputs.version_number }}"
           build_mode="${{ github.event.inputs.build_mode }}"
           diagnostics="${{ github.event.inputs.diagnostics }}"
-          supported_versions='["26.3"]'
+          supported_versions='["26.2","26.3","26.4"]'
 
           if [[ ! "$version_number" =~ ^[0-9A-Za-z][0-9A-Za-z.+_-]*$ ]]; then
             echo "Invalid version_number: $version_number"
@@ -85,9 +87,9 @@ jobs:
 
           if [[ "$selected_version" == "all" ]]; then
             versions_json="$supported_versions"
-            release_tag="Safra-26.3.x-$version_number"
-            release_title="Safra 26.3.x-$version_number"
-            release_versions_label="26.3.x"
+            release_tag="Safra-26.2-26.4-$version_number"
+            release_title="Safra 26.2-26.4-$version_number"
+            release_versions_label="26.2-26.4"
           else
             versions_json="[\"$selected_version\"]"
             release_tag="Safra-$selected_version-$version_number"
@@ -271,7 +273,7 @@ jobs:
 
           Included artifacts:
           - Fabric
-          - Forge
+          - Forge (26.2, 26.3)
           - NeoForge
 
           Build mode:

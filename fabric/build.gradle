@@ -1,5 +1,5 @@
 plugins {
-    id 'net.fabricmc.fabric-loom' version '1.16.1'
+    id 'net.fabricmc.fabric-loom' version '1.19.7'
     id 'maven-publish'
 }
 
@@ -41,7 +41,11 @@ loom {
     }
 }
 
-sourceSets.client.java.srcDir(rootProject.file('common-mc/src/client/java'))
+sourceSets.named('client') {
+    java.srcDir(rootProject.file('common-mc/src/client/java'))
+    rootProject.ext.versionSplitDirs(file('src/client/versionSplit')).each { java.srcDir(it) }
+    rootProject.ext.versionSplitDirs(rootProject.file('common-mc/src/client/versionSplit')).each { java.srcDir(it) }
+}
 
 fabricApi {
     configureDataGeneration {
@@ -71,6 +75,7 @@ processResources {
     inputs.property 'mod_description', project.mod_description
     inputs.property 'test_mode', rootProject.ext.buildTestMode
     inputs.property 'diagnostics', rootProject.ext.buildDiagnostics
+    inputs.property 'pack_format', project.pack_format
     filteringCharset = 'UTF-8'
 
     filesMatching('fabric.mod.json') {
@@ -92,6 +97,12 @@ processResources {
             loader_version: project.loader_version,
             test_mode: rootProject.ext.buildTestMode,
             diagnostics: rootProject.ext.buildDiagnostics
+        )
+    }
+
+    filesMatching('pack.mcmeta') {
+        expand(
+            pack_format: project.pack_format
         )
     }
 }
