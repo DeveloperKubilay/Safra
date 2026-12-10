@@ -273,7 +273,7 @@ jobs:
 
           Included artifacts:
           - Fabric
-          - Forge (26.2, 26.3)
+          - Forge
           - NeoForge
 
           Build mode:
