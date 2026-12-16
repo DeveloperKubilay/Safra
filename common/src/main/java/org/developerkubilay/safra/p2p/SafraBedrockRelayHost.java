@@ -117,7 +117,9 @@ final class SafraBedrockRelayHost implements AutoCloseable {
                 P2pRuntime.start("safra-bedrock-tcp-relay", this::receiveTcpRelayLoop);
             }
 
-            readyHandler.accept(displayAddress(relayRequest.host(), relayRequest.port()));
+            String bedrockDisplayAddress = displayAddress(relayRequest.host(), relayRequest.port());
+            LOGGER.info("Safra Bedrock relay started on {} (mode={})", bedrockDisplayAddress, nethernetActive ? "nethernet" : "raknet");
+            readyHandler.accept(bedrockDisplayAddress);
             scheduler.scheduleAtFixedRate(this::sendHeartbeat, HOST_HEARTBEAT_SECONDS, HOST_HEARTBEAT_SECONDS, TimeUnit.SECONDS);
             if (nethernetActive) {
                 scheduler.scheduleAtFixedRate(this::sendTcpPing, HOST_HEARTBEAT_SECONDS, HOST_HEARTBEAT_SECONDS, TimeUnit.SECONDS);

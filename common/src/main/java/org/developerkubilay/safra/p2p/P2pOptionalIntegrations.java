@@ -1,6 +1,7 @@
 package org.developerkubilay.safra.p2p;
 
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 
 public final class P2pOptionalIntegrations {
     private static final String VOICECHAT_API_CLASS = "de.maxhenkel.voicechat.api.ClientVoicechatSocket";
@@ -65,52 +66,113 @@ public final class P2pOptionalIntegrations {
             if (address.isBlank() || portNumber < 1 || portNumber > 65535) {
                 return null;
             }
-            int udpPort = resolveUdpPort(listener, portNumber);
             boolean nethernet = resolveNethernetEnabled(listener);
-            return new GeyserListener(address, portNumber, udpPort, nethernet);
+            int tcpPort = nethernet ? resolveSignalingPort(listener, portNumber) : portNumber;
+            int udpPort = resolveUdpPort(listener, portNumber);
+            return new GeyserListener(address, tcpPort, udpPort, nethernet);
         } catch (ReflectiveOperationException | RuntimeException exception) {
             return null;
         }
     }
 
     private static int resolveUdpPort(Object listener, int defaultPort) {
-        try {
-            Object value = listener.getClass().getMethod("webrtcPort").invoke(listener);
-            if (value instanceof Number webrtcPort) {
-                int port = webrtcPort.intValue();
+        Object value = invokePublicNoArg(listener, "webrtcPort");
+        if (value instanceof Number webrtcPort) {
+            int port = webrtcPort.intValue();
+            if (port >= 1 && port <= 65535) {
+                return port;
+            }
+        }
+        return defaultPort;
+    }
+
+    private static int resolveSignalingPort(Object listener, int defaultPort) {
+        Object signaling = invokePublicNoArg(listener, "signaling");
+        if (signaling != null) {
+            Object value = invokePublicNoArg(signaling, "port");
+            if (value instanceof Number signalingPort) {
+                int port = signalingPort.intValue();
                 if (port >= 1 && port <= 65535) {
                     return port;
                 }
             }
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
         }
         return defaultPort;
     }
 
     private static boolean resolveNethernetEnabled(Object listener) {
-        try {
-            Object transport = listener.getClass().getMethod("transport").invoke(listener);
-            if (transport == null) {
-                return false;
-            }
-            String transportName = transport.toString();
-            if (!"NETHERNET".equalsIgnoreCase(transportName) && !"BOTH".equalsIgnoreCase(transportName)) {
-                return false;
-            }
-            try {
-                Object signaling = listener.getClass().getMethod("signaling").invoke(listener);
-                if (signaling != null) {
-                    Object mode = signaling.getClass().getMethod("mode").invoke(signaling);
-                    if (mode != null && "NXS".equalsIgnoreCase(mode.toString())) {
-                        return false;
-                    }
-                }
-            } catch (ReflectiveOperationException | RuntimeException ignored) {
-            }
-            return true;
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
+        Object transport = invokePublicNoArg(listener, "transport");
+        if (transport == null) {
             return false;
         }
+        String transportName = transport.toString();
+        if (!"NETHERNET".equalsIgnoreCase(transportName) && !"BOTH".equalsIgnoreCase(transportName)) {
+            return false;
+        }
+        Object signaling = invokePublicNoArg(listener, "signaling");
+        if (signaling != null) {
+            Object mode = invokePublicNoArg(signaling, "mode");
+            if (mode != null && "NXS".equalsIgnoreCase(mode.toString())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static Object invokePublicNoArg(Object target, String methodName) {
+        if (target == null) {
+            return null;
+        }
+        Method method = findPublicNoArgMethod(target.getClass(), methodName);
+        if (method == null) {
+            return null;
+        }
+        try {
+            return method.invoke(target);
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private static Method findPublicNoArgMethod(Class<?> type, String methodName) {
+        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+            if (isAccessiblePublicType(current)) {
+                try {
+                    return current.getMethod(methodName);
+                } catch (NoSuchMethodException ignored) {
+                }
+            }
+            Method interfaceMethod = findPublicInterfaceNoArgMethod(current.getInterfaces(), methodName);
+            if (interfaceMethod != null) {
+                return interfaceMethod;
+            }
+        }
+        return null;
+    }
+
+    private static Method findPublicInterfaceNoArgMethod(Class<?>[] interfaces, String methodName) {
+        for (Class<?> iface : interfaces) {
+            if (isAccessiblePublicType(iface)) {
+                try {
+                    return iface.getMethod(methodName);
+                } catch (NoSuchMethodException ignored) {
+                }
+            }
+            Method superMethod = findPublicInterfaceNoArgMethod(iface.getInterfaces(), methodName);
+            if (superMethod != null) {
+                return superMethod;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isAccessiblePublicType(Class<?> type) {
+        for (Class<?> current = type; current != null; current = current.getEnclosingClass()) {
+            if (!Modifier.isPublic(current.getModifiers())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public record GeyserListener(String address, int port, int udpPort, boolean nethernet) {
