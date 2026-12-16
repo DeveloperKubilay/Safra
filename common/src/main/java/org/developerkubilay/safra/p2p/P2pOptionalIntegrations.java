@@ -62,14 +62,57 @@ public final class P2pOptionalIntegrations {
                 return null;
             }
             int portNumber = port.intValue();
-            return address.isBlank() || portNumber < 1 || portNumber > 65535
-                ? null
-                : new GeyserListener(address, portNumber);
+            if (address.isBlank() || portNumber < 1 || portNumber > 65535) {
+                return null;
+            }
+            int udpPort = resolveUdpPort(listener, portNumber);
+            boolean nethernet = resolveNethernetEnabled(listener);
+            return new GeyserListener(address, portNumber, udpPort, nethernet);
         } catch (ReflectiveOperationException | RuntimeException exception) {
             return null;
         }
     }
 
-    public record GeyserListener(String address, int port) {
+    private static int resolveUdpPort(Object listener, int defaultPort) {
+        try {
+            Object value = listener.getClass().getMethod("webrtcPort").invoke(listener);
+            if (value instanceof Number webrtcPort) {
+                int port = webrtcPort.intValue();
+                if (port >= 1 && port <= 65535) {
+                    return port;
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+        }
+        return defaultPort;
+    }
+
+    private static boolean resolveNethernetEnabled(Object listener) {
+        try {
+            Object transport = listener.getClass().getMethod("transport").invoke(listener);
+            if (transport == null) {
+                return false;
+            }
+            String transportName = transport.toString();
+            if (!"NETHERNET".equalsIgnoreCase(transportName) && !"BOTH".equalsIgnoreCase(transportName)) {
+                return false;
+            }
+            try {
+                Object signaling = listener.getClass().getMethod("signaling").invoke(listener);
+                if (signaling != null) {
+                    Object mode = signaling.getClass().getMethod("mode").invoke(signaling);
+                    if (mode != null && "NXS".equalsIgnoreCase(mode.toString())) {
+                        return false;
+                    }
+                }
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+            }
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    public record GeyserListener(String address, int port, int udpPort, boolean nethernet) {
     }
 }

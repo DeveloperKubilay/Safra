@@ -77,9 +77,10 @@ final class SafraRendezvousClient {
         return session;
     }
 
-    static BedrockRelay requestBedrockRelay(String code) throws IOException {
+    static BedrockRelay requestBedrockRelay(String code, boolean nethernet) throws IOException {
         JsonObject request = new JsonObject();
         request.addProperty("code", code);
+        request.addProperty("nethernet", nethernet);
         HttpResponse<String> response = sendText(requestBuilder(httpUri("/bedrock-request"))
             .header("Content-Type", "application/json")
             .POST(HttpRequest.BodyPublishers.ofString(GSON.toJson(request)))
@@ -101,7 +102,8 @@ final class SafraRendezvousClient {
         try {
             String host = responseBody.get("bedrockServer").getAsString();
             int port = responseBody.get("bedrockPort").getAsInt();
-            return host.isBlank() || port < 1 || port > 65535 ? null : new BedrockRelay(host, port);
+            String token = string(responseBody, "bedrockToken");
+            return host.isBlank() || port < 1 || port > 65535 ? null : new BedrockRelay(host, port, token);
         } catch (RuntimeException exception) {
             throw new IOException("Safra Bedrock request returned an invalid response", exception);
         }
@@ -830,6 +832,6 @@ final class SafraRendezvousClient {
     record ResolvedRelay(InetSocketAddress address, int tunnelToken, P2pTurnCredentials credentials) {
     }
 
-    record BedrockRelay(String host, int port) {
+    record BedrockRelay(String host, int port, String token) {
     }
 }
