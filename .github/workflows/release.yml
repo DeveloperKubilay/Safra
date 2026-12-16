@@ -18,7 +18,7 @@ on:
         required: true
         type: string
       display_version:
-        description: Display version for JARs and release (defaults to version_number)
+        description: Display version
         required: false
         type: string
       prerelease:
