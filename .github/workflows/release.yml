@@ -17,6 +17,10 @@ on:
         description: Mod version
         required: true
         type: string
+      display_version:
+        description: Display version for JARs and release (defaults to version_number)
+        required: false
+        type: string
       prerelease:
         description: Publish as prerelease
         required: false
@@ -41,7 +45,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.workflow }}-${{ github.event.inputs.version }}-${{ github.event.inputs.version_number }}-${{ github.event.inputs.build_mode }}-${{ github.event.inputs.diagnostics }}
+  group: release-${{ github.workflow }}-${{ github.event.inputs.version }}-${{ github.event.inputs.version_number }}-${{ github.event.inputs.display_version }}-${{ github.event.inputs.build_mode }}-${{ github.event.inputs.diagnostics }}
   cancel-in-progress: false
 
 jobs:
@@ -53,6 +57,7 @@ jobs:
       release_title: ${{ steps.prepare.outputs.release_title }}
       release_versions_label: ${{ steps.prepare.outputs.release_versions_label }}
       version_number: ${{ steps.prepare.outputs.version_number }}
+      display_version: ${{ steps.prepare.outputs.display_version }}
       build_mode: ${{ steps.prepare.outputs.build_mode }}
       diagnostics: ${{ steps.prepare.outputs.diagnostics }}
 
@@ -63,12 +68,22 @@ jobs:
         run: |
           selected_version="${{ github.event.inputs.version }}"
           version_number="${{ github.event.inputs.version_number }}"
+          display_version="${{ github.event.inputs.display_version }}"
           build_mode="${{ github.event.inputs.build_mode }}"
           diagnostics="${{ github.event.inputs.diagnostics }}"
           supported_versions='["26.2","26.3","26.4"]'
 
           if [[ ! "$version_number" =~ ^[0-9A-Za-z][0-9A-Za-z.+_-]*$ ]]; then
             echo "Invalid version_number: $version_number"
+            exit 1
+          fi
+
+          if [[ -z "$display_version" ]]; then
+            display_version="$version_number"
+          fi
+
+          if [[ ! "$display_version" =~ ^[0-9A-Za-z][0-9A-Za-z.+_-]*$ ]]; then
+            echo "Invalid display_version: $display_version"
             exit 1
           fi
 
@@ -87,13 +102,13 @@ jobs:
 
           if [[ "$selected_version" == "all" ]]; then
             versions_json="$supported_versions"
-            release_tag="Safra-26.2-26.4-$version_number"
-            release_title="Safra 26.2-26.4-$version_number"
+            release_tag="Safra-26.2-26.4-$display_version"
+            release_title="Safra 26.2-26.4-$display_version"
             release_versions_label="26.2-26.4"
           else
             versions_json="[\"$selected_version\"]"
-            release_tag="Safra-$selected_version-$version_number"
-            release_title="Safra $selected_version-$version_number"
+            release_tag="Safra-$selected_version-$display_version"
+            release_title="Safra $selected_version-$display_version"
             release_versions_label="$selected_version"
           fi
 
@@ -108,6 +123,7 @@ jobs:
             echo "release_title=$release_title"
             echo "release_versions_label=$release_versions_label"
             echo "version_number=$version_number"
+            echo "display_version=$display_version"
             echo "build_mode=$build_mode"
             echo "diagnostics=$diagnostics"
           } >> "$GITHUB_OUTPUT"
@@ -178,6 +194,7 @@ jobs:
           ./gradlew clean build --stacktrace \
             -PmcVersion="${{ matrix.mc_version }}" \
             -Pmod_version="${{ needs.prepare.outputs.version_number }}" \
+            -Pdisplay_version="${{ needs.prepare.outputs.display_version }}" \
             $SAFRA_BUILD_MODE_ARGS \
             $SAFRA_DIAGNOSTICS_ARGS
 
@@ -218,7 +235,7 @@ jobs:
             exit 1
           fi
 
-          expected_suffix="-${{ matrix.mc_version }}-${{ needs.prepare.outputs.version_number }}"
+          expected_suffix="-${{ matrix.mc_version }}-${{ needs.prepare.outputs.display_version }}"
           for jar in "${jars[@]}"; do
             name="$(basename "$jar")"
             if [[ "$name" != *"$expected_suffix"* ]]; then
@@ -269,7 +286,7 @@ jobs:
         shell: bash
         run: |
           cat > release-notes.md <<EOF
-          Safra ${{ needs.prepare.outputs.version_number }} for Minecraft ${{ needs.prepare.outputs.release_versions_label }}
+          Safra ${{ needs.prepare.outputs.display_version }} for Minecraft ${{ needs.prepare.outputs.release_versions_label }}
 
           Included artifacts:
           - Fabric
