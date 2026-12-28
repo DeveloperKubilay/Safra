@@ -58,6 +58,23 @@ def versionConfig = [
         forge_version_range          : '[67,)',
         forge_loader_version_range   : '[67,)',
         forge_minecraft_version_range: '[26.4,26.5)'
+    ],
+    '26.4.1': [
+        base_minecraft_version       : '26.4.1',
+        fabric_minecraft_version     : '26.4.1',
+        fabric_mod_minecraft_version : '26.4.1',
+        loader_version               : '0.20.1',
+        fabric_version               : '0.170.1+26.4.1',
+        pack_format                  : 104,
+        minecraft_version            : '26.4.1',
+        minecraft_version_range      : '[26.4.1,26.5)',
+        neo_version                  : '26.4.1.7-beta',
+        neo_version_range            : '[26.4.1.0-beta,)',
+        loader_version_range         : '[1,)',
+        forge_version                : '68.0.2',
+        forge_version_range          : '[68,)',
+        forge_loader_version_range   : '[68,)',
+        forge_minecraft_version_range: '[26.4.1,26.5)'
     ]
 ]
 

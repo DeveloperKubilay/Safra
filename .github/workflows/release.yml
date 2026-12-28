@@ -13,6 +13,7 @@ on:
           - 26.2
           - 26.3
           - 26.4
+          - 26.4.1
       version_number:
         description: Mod version
         required: true
@@ -71,7 +72,7 @@ jobs:
           display_version="${{ github.event.inputs.display_version }}"
           build_mode="${{ github.event.inputs.build_mode }}"
           diagnostics="${{ github.event.inputs.diagnostics }}"
-          supported_versions='["26.2","26.3","26.4"]'
+          supported_versions='["26.2","26.3","26.4","26.4.1"]'
 
           if [[ ! "$version_number" =~ ^[0-9A-Za-z][0-9A-Za-z.+_-]*$ ]]; then
             echo "Invalid version_number: $version_number"
